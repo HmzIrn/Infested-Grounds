@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.AI;
 
@@ -7,14 +8,18 @@ public sealed class InfestedZombie : MonoBehaviour
 {
     private static readonly string[] TexturePaths =
     {
-        "InfestedGrounds/Zombie/Model/Zombie.fbm/Zombi_Body_diffuse",
-        "InfestedGrounds/Zombie/Model/Zombie.fbm/Zombi_Top_diffuse",
-        "InfestedGrounds/Zombie/Model/Zombie.fbm/Zombi_Bottom_diffuse"
+        "InfestedGrounds/Zombie/Models/Walker.fbm/Zombi_Body_diffuse",
+        "InfestedGrounds/Zombie/Models/Walker.fbm/Zombi_Top_diffuse",
+        "InfestedGrounds/Zombie/Models/Walker.fbm/Zombi_Bottom_diffuse"
     };
     private static readonly string[] MaterialNames = { "Body", "Tops", "Bottoms" };
     private const string GrowlResourcePath = "InfestedGrounds/Zombie/DeepRattle";
+    private const string Pack1Path = "InfestedGrounds/Zombie/Animations/Pack1";
+    private const string Pack2Path = "InfestedGrounds/Zombie/Animations/Pack2";
     private static Material[] zombieMaterials;
     private static AudioClip growlClip;
+    private static readonly Dictionary<string, AnimationClip> clipAssetCache = new Dictionary<string, AnimationClip>();
+    private static float nextGlobalNeckBiteTime;
     [Header("Combat")]
     [SerializeField, Min(1f)] private float maximumHealth = 100f;
     [SerializeField, Min(1f)] private float damagePerBullet = 15f;
@@ -23,6 +28,7 @@ public sealed class InfestedZombie : MonoBehaviour
     [SerializeField, Min(0.1f)] private float attackInterval = 1.1f;
     [SerializeField, Min(0f)] private float attackDamage = 10f;
     [SerializeField, Min(0.1f)] private float chaseSpeed = 2.8f;
+    [SerializeField, Range(0f, 1f)] private float neckBiteChancePerAttack = 0.05f;
 
     private Transform player;
     private Animator animator;
@@ -38,21 +44,36 @@ public sealed class InfestedZombie : MonoBehaviour
     private float deathTime;
     private bool simulationActive = true;
     private float nextGrowlTime;
+    private float specialAnimationUntil;
+    private bool hasScreamed;
+    private string temporaryState;
+    private AnimationClip neckBiteClip;
+    private AnimationClip screamClip;
+    private AnimatorOverrideController overrideController;
+    private List<KeyValuePair<AnimationClip, AnimationClip>> animationOverrides;
+    private Dictionary<string, AnimationClip> defaultStateClips;
+    private bool neckBiting;
 
     public float DamagePerBullet => damagePerBullet;
     public bool IsDead => dead;
     public float DeadForSeconds => dead ? Time.time - deathTime : 0f;
 
-    public void Initialize(Transform playerTransform)
+    public void Initialize(Transform playerTransform, float healthOverride = 0f)
     {
         player = playerTransform;
         playerHealth = player != null ? player.GetComponent<InfestedPlayerHealth>() : null;
+        if (healthOverride > 0f)
+        {
+            maximumHealth = healthOverride;
+            health = maximumHealth;
+        }
     }
 
     private void Awake()
     {
         health = maximumHealth;
-        ApplyZombieMaterials();
+        if (gameObject.name == "Zombie")
+            ApplyZombieMaterials();
         animator = GetComponentInChildren<Animator>();
         bodyCollider = GetComponent<CapsuleCollider>();
         bodyCollider.center = new Vector3(0f, 0.9f, 0f);
@@ -94,7 +115,11 @@ public sealed class InfestedZombie : MonoBehaviour
         {
             RuntimeAnimatorController controller = Resources.Load<RuntimeAnimatorController>("InfestedGrounds/Zombie/Animations/Zombie");
             if (controller != null)
-                animator.runtimeAnimatorController = controller;
+            {
+                overrideController = new AnimatorOverrideController(controller);
+                animator.runtimeAnimatorController = overrideController;
+                ConfigureAnimationDiversity();
+            }
             animator.applyRootMotion = false;
             if (animator.layerCount > 0)
                 animator.SetLayerWeight(0, 1f);
@@ -155,6 +180,7 @@ public sealed class InfestedZombie : MonoBehaviour
         Play("Z_Idle", true);
         if (animator != null)
             animator.Update(0f);
+
     }
 
     private void Update()
@@ -172,6 +198,31 @@ public sealed class InfestedZombie : MonoBehaviour
             nextGrowlTime = Time.time + Random.Range(8f, 15f);
         }
 
+        if (specialAnimationUntil > 0f)
+        {
+            if (Time.time < specialAnimationUntil)
+            {
+                StopMoving();
+                return;
+            }
+            EndTemporaryAnimation();
+        }
+
+        if (neckBiting)
+        {
+            StopMoving();
+            return;
+        }
+
+        if (!hasScreamed && distance <= awarenessRange && screamClip != null)
+        {
+            hasScreamed = true;
+            Face(toPlayer);
+            StartTemporaryAnimation("Z_Idle", screamClip);
+            StopMoving();
+            return;
+        }
+
         if (distance <= attackRange)
         {
             StopMoving();
@@ -180,6 +231,14 @@ public sealed class InfestedZombie : MonoBehaviour
             if (Time.time >= nextAttackTime)
             {
                 nextAttackTime = Time.time + attackInterval;
+                if (Time.time >= nextGlobalNeckBiteTime && neckBiteClip != null && playerHealth != null &&
+                    Random.value < neckBiteChancePerAttack && playerHealth.TryStartNeckBite(this))
+                {
+                    nextGlobalNeckBiteTime = Time.time + 45f;
+                    neckBiting = true;
+                    StartTemporaryAnimation("Z_Attack", neckBiteClip);
+                    return;
+                }
                 Play("Z_Attack", true);
                 if (playerHealth != null)
                     playerHealth.TakeDamage(attackDamage);
@@ -217,6 +276,17 @@ public sealed class InfestedZombie : MonoBehaviour
         health = Mathf.Max(0f, health - damage);
         if (health <= 0f)
             Die(hitDirection);
+    }
+
+    public void EndNeckBite(bool escaped)
+    {
+        if (!neckBiting)
+            return;
+
+        neckBiting = false;
+        EndTemporaryAnimation();
+        nextAttackTime = Time.time + (escaped ? 2.5f : attackInterval);
+        Play("Z_Idle", true);
     }
 
     private void Die(Vector3 hitDirection)
@@ -291,4 +361,123 @@ public sealed class InfestedZombie : MonoBehaviour
         currentAnimation = stateHash;
         animator.CrossFadeInFixedTime(stateHash, 0.15f);
     }
+
+    private void ConfigureAnimationDiversity()
+    {
+        defaultStateClips = new Dictionary<string, AnimationClip>
+        {
+            ["Z_Idle"] = ChooseClip(
+                LoadClips(Pack1Path, "zombie idle", "zombie idle (2)", "zombie idle (3)",
+                    "zombie idle (4)", "zombie scratch idle"),
+                LoadClips(Pack2Path, "zombie idle")),
+            ["Z_Run_InPlace"] = ChooseClip(
+                LoadClips(Pack1Path, "zombie running", "walking", "walking (2)"),
+                LoadClips(Pack2Path, "zombie run", "zombie walk")),
+            ["Z_Walk_InPlace"] = ChooseClip(
+                LoadClips(Pack1Path, "walking", "walking (2)"),
+                LoadClips(Pack2Path, "zombie walk")),
+            ["Z_Attack"] = ChooseClip(
+                LoadClips(Pack1Path, "zombie attack", "zombie headbutt", "zombie punching",
+                    "zombie punching (2)", "zombie kicking", "zombie kicking (2)"),
+                LoadClips(Pack2Path, "zombie attack", "zombie biting", "zombie biting (2)")),
+            ["Z_FallingForward"] = ChooseClip(
+                LoadClips(Pack1Path, "zombie agonizing"),
+                LoadClips(Pack2Path, "zombie death", "zombie dying")),
+            ["Z_FallingBack"] = ChooseClip(
+                LoadClips(Pack1Path, "zombie agonizing"),
+                LoadClips(Pack2Path, "zombie dying", "zombie death"))
+        };
+
+        animationOverrides = new List<KeyValuePair<AnimationClip, AnimationClip>>();
+        overrideController.GetOverrides(animationOverrides);
+        for (int i = 0; i < animationOverrides.Count; i++)
+        {
+            KeyValuePair<AnimationClip, AnimationClip> pair = animationOverrides[i];
+            if (pair.Key != null && defaultStateClips.TryGetValue(pair.Key.name, out AnimationClip replacement) && replacement != null)
+                animationOverrides[i] = new KeyValuePair<AnimationClip, AnimationClip>(pair.Key, replacement);
+        }
+        overrideController.ApplyOverrides(animationOverrides);
+        neckBiteClip = LoadClip(Pack2Path, "zombie neck bite");
+        screamClip = LoadClip(Pack2Path, "zombie scream");
+    }
+
+    private void StartTemporaryAnimation(string stateName, AnimationClip clip)
+    {
+        if (animator == null || overrideController == null || clip == null)
+            return;
+
+        SetClipForState(stateName, clip);
+        temporaryState = stateName;
+        specialAnimationUntil = Time.time + Mathf.Max(0.25f, clip.length);
+        Play(stateName, true);
+    }
+
+    private void EndTemporaryAnimation()
+    {
+        if (string.IsNullOrEmpty(temporaryState))
+            return;
+
+        SetClipForState(temporaryState,
+            defaultStateClips != null && defaultStateClips.TryGetValue(temporaryState, out AnimationClip replacement)
+                ? replacement
+                : null);
+        temporaryState = null;
+        specialAnimationUntil = 0f;
+        currentAnimation = 0;
+    }
+
+    private void SetClipForState(string stateName, AnimationClip clip)
+    {
+        if (animationOverrides == null || overrideController == null)
+            return;
+
+        for (int i = 0; i < animationOverrides.Count; i++)
+        {
+            KeyValuePair<AnimationClip, AnimationClip> pair = animationOverrides[i];
+            if (pair.Key != null && pair.Key.name == stateName)
+                animationOverrides[i] = new KeyValuePair<AnimationClip, AnimationClip>(pair.Key, clip);
+        }
+        overrideController.ApplyOverrides(animationOverrides);
+    }
+
+    private static AnimationClip[] LoadClips(string folder, params string[] assetNames)
+    {
+        List<AnimationClip> clips = new List<AnimationClip>();
+        foreach (string assetName in assetNames)
+        {
+            AnimationClip clip = LoadClip(folder, assetName);
+            if (clip != null)
+                clips.Add(clip);
+        }
+        return clips.ToArray();
+    }
+
+    private static AnimationClip LoadClip(string folder, string assetName)
+    {
+        string resourcePath = $"{folder}/{assetName}";
+        if (clipAssetCache.TryGetValue(resourcePath, out AnimationClip cached))
+            return cached;
+
+        AnimationClip[] assets = Resources.LoadAll<AnimationClip>(resourcePath);
+        AnimationClip clip = assets.Length > 0 ? assets[0] : null;
+        clipAssetCache[resourcePath] = clip;
+        if (clip == null)
+            Debug.LogWarning($"Zombie animation clip missing: Resources/{resourcePath}.fbx");
+        return clip;
+    }
+
+    private static AnimationClip ChooseClip(params AnimationClip[][] candidates)
+    {
+        List<AnimationClip> options = new List<AnimationClip>();
+        foreach (AnimationClip[] group in candidates)
+        {
+            if (group == null)
+                continue;
+            foreach (AnimationClip clip in group)
+                if (clip != null)
+                    options.Add(clip);
+        }
+        return options.Count > 0 ? options[Random.Range(0, options.Count)] : null;
+    }
+
 }

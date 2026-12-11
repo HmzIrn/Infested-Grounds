@@ -6,7 +6,10 @@ using UnityEngine.AI;
 /// <summary>Maintains a small zombie population across the playable world.</summary>
 public sealed class ZombieEncounterBootstrap : MonoBehaviour
 {
-    private const string ZombieResourcePath = "InfestedGrounds/Zombie/Model/Zombie";
+    private const string ZombieResourcePath = "InfestedGrounds/Zombie/Models/Walker";
+    private const string MaynardResourcePath = "InfestedGrounds/Zombie/Models/Maynard";
+    private const float MaynardSpawnChance = 0.5f;
+    private const float MaynardHealth = 250f;
     private const int TargetPopulation = 100;
     private const float MinimumSpawnDistanceFromPlayer = 25f;
     private const float FallbackSpawnMaximumDistance = 40f;
@@ -33,6 +36,9 @@ public sealed class ZombieEncounterBootstrap : MonoBehaviour
             Destroy(gameObject);
             yield break;
         }
+        GameObject maynardModel = Resources.Load<GameObject>(MaynardResourcePath);
+        if (maynardModel == null)
+            Debug.LogWarning($"Maynard model missing from Resources/{MaynardResourcePath}; only Walker zombies will spawn.");
 
         Transform player = null;
         for (int attempt = 0; attempt < 40 && player == null; attempt++)
@@ -102,10 +108,12 @@ public sealed class ZombieEncounterBootstrap : MonoBehaviour
 
                 if (foundPosition)
                 {
-                    GameObject zombieObject = Instantiate(zombieModel, spawnPosition, Quaternion.identity);
-                    zombieObject.name = "Zombie";
+                    bool spawnMaynard = maynardModel != null && Random.value < MaynardSpawnChance;
+                    GameObject zombieObject = Instantiate(spawnMaynard ? maynardModel : zombieModel,
+                        spawnPosition, Quaternion.identity);
+                    zombieObject.name = spawnMaynard ? "Maynard" : "Zombie";
                     InfestedZombie zombie = zombieObject.AddComponent<InfestedZombie>();
-                    zombie.Initialize(player);
+                    zombie.Initialize(player, spawnMaynard ? MaynardHealth : 100f);
                     zombie.SetSimulationActive(HorizontalDistance(spawnPosition, player.position) <= SimulationRange);
                     Debug.Log($"Spawned zombie at {spawnPosition:F1}; player at {player.position:F1}.");
                     if (usedVisibleFarBand)

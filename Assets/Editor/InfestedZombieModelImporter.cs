@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using UnityEditor;
 using UnityEngine;
 
@@ -6,30 +7,48 @@ using UnityEngine;
 [InitializeOnLoad]
 public sealed class InfestedZombieModelImporter : AssetPostprocessor
 {
-    private const string ModelPath = "Assets/Resources/InfestedGrounds/Zombie/Model/Zombie.fbx";
+    private const string WalkerModelPath = "Assets/Resources/InfestedGrounds/Zombie/Models/Walker.fbx";
+    private const string ModelsFolder = "Assets/Resources/InfestedGrounds/Zombie/Models/";
+    private const string AnimationPackPath = "Assets/Resources/InfestedGrounds/Zombie/Animations/Pack";
+    private const string Pack1Folder = "Assets/Resources/InfestedGrounds/Zombie/Animations/Pack1";
+    private const string Pack2Folder = "Assets/Resources/InfestedGrounds/Zombie/Animations/Pack2";
 
     static InfestedZombieModelImporter()
     {
-        EditorApplication.delayCall += EnsureModelRig;
+        EditorApplication.delayCall += EnsureZombieImports;
     }
 
-    private static void EnsureModelRig()
+    private static void EnsureZombieImports()
     {
-        EditorApplication.delayCall -= EnsureModelRig;
-        ModelImporter importer = AssetImporter.GetAtPath(ModelPath) as ModelImporter;
-        if (importer == null)
-            return;
+        EditorApplication.delayCall -= EnsureZombieImports;
+        string[] searchFolders = { ModelsFolder.TrimEnd('/'), Pack1Folder, Pack2Folder };
+        string[] modelGuids = AssetDatabase.FindAssets("t:Model", searchFolders);
+        foreach (string guid in modelGuids)
+        {
+            string path = AssetDatabase.GUIDToAssetPath(guid);
+            ModelImporter importer = AssetImporter.GetAtPath(path) as ModelImporter;
+            if (importer == null)
+                continue;
 
-        if (ConfigureImporter(importer))
-            importer.SaveAndReimport();
+            bool changed = path.StartsWith(AnimationPackPath, StringComparison.OrdinalIgnoreCase)
+                ? ConfigureAnimationImporter(importer, path)
+                : ConfigureCharacterImporter(importer,
+                    string.Equals(path, WalkerModelPath, StringComparison.OrdinalIgnoreCase));
+            if (changed)
+                importer.SaveAndReimport();
+        }
     }
 
     private void OnPreprocessModel()
     {
-        if (!assetPath.EndsWith("/Resources/InfestedGrounds/Zombie/Model/Zombie.fbx", StringComparison.OrdinalIgnoreCase))
+        if (assetPath.StartsWith(ModelsFolder, StringComparison.OrdinalIgnoreCase))
+        {
+            ConfigureCharacterImporter((ModelImporter)assetImporter, assetPath == WalkerModelPath);
             return;
+        }
 
-        ConfigureImporter((ModelImporter)assetImporter);
+        if (assetPath.StartsWith(AnimationPackPath, StringComparison.OrdinalIgnoreCase))
+            ConfigureAnimationImporter((ModelImporter)assetImporter, assetPath);
     }
 
     private static bool ConfigureImporter(ModelImporter importer)
@@ -76,6 +95,87 @@ public sealed class InfestedZombieModelImporter : AssetPostprocessor
             importer.humanDescription = description;
 
         return changed;
+    }
+
+    private static bool ConfigureCharacterImporter(ModelImporter importer, bool isWalker)
+    {
+        bool changed = false;
+        if (importer.animationType != ModelImporterAnimationType.Human)
+        {
+            importer.animationType = ModelImporterAnimationType.Human;
+            changed = true;
+        }
+        if (importer.avatarSetup != ModelImporterAvatarSetup.CreateFromThisModel)
+        {
+            importer.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
+            changed = true;
+        }
+
+        if (isWalker && ConfigureImporter(importer))
+            changed = true;
+        else if (EnableTranslationDoF(importer))
+            changed = true;
+        return changed;
+    }
+
+    private static bool ConfigureAnimationImporter(ModelImporter importer, string path)
+    {
+        bool changed = false;
+        if (!importer.importAnimation)
+        {
+            importer.importAnimation = true;
+            changed = true;
+        }
+        if (importer.animationType != ModelImporterAnimationType.Human)
+        {
+            importer.animationType = ModelImporterAnimationType.Human;
+            changed = true;
+        }
+        if (importer.avatarSetup != ModelImporterAvatarSetup.CreateFromThisModel)
+        {
+            importer.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
+            changed = true;
+        }
+        if (EnableTranslationDoF(importer))
+            changed = true;
+
+        ModelImporterClipAnimation[] clips = importer.clipAnimations;
+        if (clips.Length == 0)
+            clips = importer.defaultClipAnimations;
+        string clipName = Path.GetFileNameWithoutExtension(path);
+        bool loop = clipName.IndexOf("idle", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    clipName.IndexOf("walk", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    clipName.IndexOf("run", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    clipName.IndexOf("crawl", StringComparison.OrdinalIgnoreCase) >= 0;
+        for (int i = 0; i < clips.Length; i++)
+        {
+            if (clips[i].name != clipName)
+            {
+                clips[i].name = clipName;
+                changed = true;
+            }
+            if (clips[i].loopTime != loop)
+            {
+                clips[i].loopTime = loop;
+                changed = true;
+            }
+        }
+        if (changed && clips.Length > 0)
+        {
+            importer.clipAnimations = clips;
+        }
+        return changed;
+    }
+
+    private static bool EnableTranslationDoF(ModelImporter importer)
+    {
+        HumanDescription description = importer.humanDescription;
+        if (description.hasTranslationDoF)
+            return false;
+
+        description.hasTranslationDoF = true;
+        importer.humanDescription = description;
+        return true;
     }
 
     private static bool HasCentimeterScaledReferenceSkeleton(HumanDescription description)
