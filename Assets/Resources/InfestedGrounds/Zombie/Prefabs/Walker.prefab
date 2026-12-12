@@ -75,6 +75,10 @@ PrefabInstance:
         type: 3}
       insertIndex: -1
       addedObject: {fileID: 829564799851072380}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 6e82a3060a13c844da5cebd04944844e,
+        type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 3810048927351051264}
   m_SourcePrefab: {fileID: 100100000, guid: 6e82a3060a13c844da5cebd04944844e, type: 3}
 --- !u!1 &814598616192670372 stripped
 GameObject:
@@ -123,14 +127,35 @@ MonoBehaviour:
   attackRange: 1.7
   attackInterval: 1.1
   attackDamage: 10
-  chaseSpeed: 1
-  neckBiteChancePerAttack: 0.05
-  hitRecoilImpulse: 0.025
-  hitRecoilDuration: 0.12
-  hitRecoilMass: 70
-  hitRecoilDamping: 12
-  spawnDeathFlames: 1
-  spawnBloodOnHit: 1
-  deathFlameDuration: 5
-  deathFlameSize: 1.8
-  bloodParticleCount: 8
+  chaseSpeed: 1.5
+  neckBiteChancePerAttack: 0
+  hitRecoilImpulse: 0.1
+  hitRecoilDuration: 0.2
+  hitRecoilMass: 50
+  hitRecoilDamping: 15
+  bloodSplashColor: {r: 0.28, g: 0.005, b: 0.002, a: 0.95}
+  bloodSplashSize: 0.12
+  bloodSplashLifetime: 0.28
+  dissolveMaterial: {fileID: 2100000, guid: 90ecf304c29b7644f97003cc3af8c7e6, type: 2}
+  dissolveDuration: 2.5
+  dissolveEdgeColor: {r: 0.35, g: 0.008, b: 0.003, a: 1}
+--- !u!114 &3810048927351051264
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 814598616192670372}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5d2e4c4fb6b74c4b9c49cbf5c6f0a1d3, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  soundResourcePaths:
+  - InfestedGrounds/Audio/walker
+  - InfestedGrounds/Audio/walker2
+  minimumDelay: 4
+  maximumDelay: 10
+  volume: 0.8
+  minDistance: 3
+  maxDistance: 25

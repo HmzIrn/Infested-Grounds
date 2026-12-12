@@ -9,18 +9,23 @@ public sealed class ZombieEncounterBootstrap : MonoBehaviour
     private const float MaynardSpawnChance = 0.5f;
     private const float MaynardHealth = 250f;
     private const int TargetPopulation = 10;
-    private const float MinimumSpawnDistanceFromPlayer = 25f;
-    private const float FallbackSpawnMaximumDistance = 40f;
-    private const int VisibleFarSpawnCount = 8;
-    private const float VisibleFarSpawnMinimum = 40f;
-    private const float VisibleFarSpawnMaximum = 80f;
+    private const float SpawnRadius = 30f;
+    private const float MinimumSpawnDistanceFromPlayer = 6f;
+    private const float DespawnDistanceFromPlayer = 50f;
     private const float SimulationRange = 50f;
-    private const float ReconcileInterval = 0.1f;
-    private const float MinimumZombieSpacing = 9f;
+    private const float ReconcileInterval = 0.25f;
+    private const float MinimumZombieSpacing = 6f;
+    private const float MinimumSpawnTickDelay = 5f;
+    private const float MaximumSpawnTickDelay = 10f;
 
     [Header("Zombie Prefabs")]
     [SerializeField] private GameObject walkerPrefab;
     [SerializeField] private GameObject maynardPrefab;
+
+    [Header("Spawn Surface")]
+    [SerializeField] private Terrain spawnTerrain;
+
+    private static Terrain configuredSpawnTerrain;
 
     private IEnumerator Start()
     {
@@ -48,20 +53,28 @@ public sealed class ZombieEncounterBootstrap : MonoBehaviour
             yield break;
         }
 
-        if (player.GetComponent<InfestedPlayerHealth>() == null)
-            player.gameObject.AddComponent<InfestedPlayerHealth>();
+        InfestedPlayerHealth playerHealth = player.GetComponent<InfestedPlayerHealth>();
+        if (playerHealth == null)
+            playerHealth = player.gameObject.AddComponent<InfestedPlayerHealth>();
+        configuredSpawnTerrain = spawnTerrain;
+        if (FindEnvironmentTerrain() == null)
+        {
+            Debug.LogError("Zombie spawning stopped: assign the Scene_A Environment Terrain to Spawn Terrain on Zombie Encounter Bootstrap.");
+            Destroy(gameObject);
+            yield break;
+        }
 
         Bounds worldBounds = GetFloodedGroundsBounds(player.position, out bool hasWorldBounds);
         float waterlineY = GetWaterlineY(out bool hasWaterline);
-        int visibleFarSpawned = 0;
-        float nextSpawnTime = 0f;
+        float nextSpawnTime = Time.time + 5f;
         float nextFailureLog = 0f;
-        Debug.Log($"Flooded Grounds spawn region: {worldBounds}. Waterline: {(hasWaterline ? waterlineY.ToString("F1") : "not found")}. Target: {TargetPopulation}; minimum player distance: {MinimumSpawnDistanceFromPlayer} m.");
+        Debug.Log($"Zombie spawning is player-centered: batches of 1-3 within {SpawnRadius} m, maximum {TargetPopulation} active zombies.");
 
         while (player != null)
         {
             InfestedZombie[] zombies = FindObjectsByType<InfestedZombie>(FindObjectsSortMode.None);
-            int livingCount = 0;
+            int existingCount = 0;
+            bool removedOutOfRangeZombie = false;
 
             foreach (InfestedZombie zombie in zombies)
             {
@@ -69,6 +82,15 @@ public sealed class ZombieEncounterBootstrap : MonoBehaviour
                     continue;
 
                 float distance = HorizontalDistance(zombie.transform.position, player.position);
+
+                if (distance > DespawnDistanceFromPlayer)
+                {
+                    Destroy(zombie.gameObject);
+                    removedOutOfRangeZombie = true;
+                    continue;
+                }
+
+                existingCount++;
                 zombie.SetSimulationActive(distance <= SimulationRange);
 
                 if (zombie.IsDead)
@@ -78,29 +100,21 @@ public sealed class ZombieEncounterBootstrap : MonoBehaviour
                     continue;
                 }
 
-                livingCount++;
             }
 
-            if (livingCount < TargetPopulation && Time.time >= nextSpawnTime)
+            if (!removedOutOfRangeZombie && existingCount < TargetPopulation && Time.time >= nextSpawnTime)
             {
-                bool foundPosition = false;
-                bool usedVisibleFarBand = visibleFarSpawned < VisibleFarSpawnCount;
-                Vector3 spawnPosition = default;
-                if (usedVisibleFarBand)
+                int spawnCount = Mathf.Min(Random.Range(1, 4), TargetPopulation - existingCount);
+                int spawnedThisTick = 0;
+                for (int i = 0; i < spawnCount; i++)
                 {
-                    foundPosition = TryFindPosition(player.position, player.forward, true, worldBounds,
-                        hasWorldBounds, zombies, VisibleFarSpawnMinimum, VisibleFarSpawnMaximum,
-                        waterlineY, hasWaterline, out spawnPosition);
-                }
-                if (!foundPosition)
-                {
-                    foundPosition = TryFindRandomWorldPosition(player.position, worldBounds,
-                        hasWorldBounds, waterlineY, hasWaterline, zombies, out spawnPosition);
-                    usedVisibleFarBand = false;
-                }
+                    zombies = FindObjectsByType<InfestedZombie>(FindObjectsSortMode.None);
+                    bool foundPosition = TryFindPosition(player.position, Vector3.forward, false,
+                        worldBounds, hasWorldBounds, zombies, MinimumSpawnDistanceFromPlayer,
+                        SpawnRadius, waterlineY, hasWaterline, out Vector3 spawnPosition);
+                    if (!foundPosition)
+                        break;
 
-                if (foundPosition)
-                {
                     bool spawnMaynard = maynardPrefab != null && Random.value < MaynardSpawnChance;
                     GameObject zombieObject = Instantiate(spawnMaynard ? maynardPrefab : walkerPrefab,
                         spawnPosition, Quaternion.identity);
@@ -109,18 +123,16 @@ public sealed class ZombieEncounterBootstrap : MonoBehaviour
                     if (zombie == null)
                         zombie = zombieObject.AddComponent<InfestedZombie>();
                     zombie.Initialize(player, spawnMaynard ? MaynardHealth : 100f);
-                    zombie.SetSimulationActive(HorizontalDistance(spawnPosition, player.position) <= SimulationRange);
                     Debug.Log($"Spawned zombie at {spawnPosition:F1}; player at {player.position:F1}.");
-                    if (usedVisibleFarBand)
-                        visibleFarSpawned++;
-                    nextSpawnTime = Time.time + ReconcileInterval;
+                    spawnedThisTick++;
                 }
-                else
+
+                nextSpawnTime = Time.time + Random.Range(MinimumSpawnTickDelay, MaximumSpawnTickDelay);
+                if (spawnedThisTick == 0)
                 {
-                    nextSpawnTime = Time.time + 2f;
                     if (Time.time >= nextFailureLog)
                     {
-                        Debug.LogWarning("Could not find a valid ground position for a zombie. Check the world ground colliders or Terrain.");
+                        Debug.LogWarning("Could not find a valid ground position within 30 m of the player.");
                         nextFailureLog = Time.time + 5f;
                     }
                 }
@@ -289,7 +301,7 @@ public sealed class ZombieEncounterBootstrap : MonoBehaviour
         }
 
         return TryFindPosition(playerPosition, Vector3.forward, false, worldBounds, hasWorldBounds, zombies,
-            MinimumSpawnDistanceFromPlayer, FallbackSpawnMaximumDistance, waterlineY, hasWaterline,
+            MinimumSpawnDistanceFromPlayer, SpawnRadius, waterlineY, hasWaterline,
             out spawnPosition);
     }
 
@@ -325,9 +337,6 @@ public sealed class ZombieEncounterBootstrap : MonoBehaviour
             float distance = Mathf.Sqrt(Random.Range(minimumDistance * minimumDistance, maximumDistance * maximumDistance));
             Vector3 candidate = playerPosition + new Vector3(direction.x, 0f, direction.y) * distance;
 
-            if (hasWorldBounds && !worldBounds.Contains(new Vector3(candidate.x, worldBounds.center.y, candidate.z)))
-                continue;
-
             if (TryGroundPosition(candidate, playerPosition.y, worldBounds, hasWorldBounds, waterlineY,
                     hasWaterline, out Vector3 groundedPosition) &&
                 HorizontalDistance(groundedPosition, playerPosition) >= minimumDistance &&
@@ -352,34 +361,64 @@ public sealed class ZombieEncounterBootstrap : MonoBehaviour
         bool hasWaterline,
         out Vector3 groundedPosition)
     {
-        if (NavMesh.SamplePosition(candidate, out NavMeshHit navHit, 3f, NavMesh.AllAreas) &&
-            (!hasWorldBounds || navHit.position.y >= worldBounds.min.y - 2f && navHit.position.y <= worldBounds.max.y + 4f) &&
-            (!hasWaterline || navHit.position.y > waterlineY + 0.5f))
+        Terrain terrain = FindEnvironmentTerrain();
+        if (terrain == null || !IsInsideTerrain(terrain, candidate))
+        {
+            groundedPosition = default;
+            return false;
+        }
+
+        float terrainHeight = terrain.SampleHeight(candidate) + terrain.transform.position.y;
+        Vector3 terrainPoint = new Vector3(candidate.x, terrainHeight, candidate.z);
+        if (hasWaterline && terrainPoint.y <= waterlineY + 0.5f)
+        {
+            groundedPosition = default;
+            return false;
+        }
+
+        if (NavMesh.SamplePosition(terrainPoint, out NavMeshHit navHit, 3f, NavMesh.AllAreas) &&
+            IsInsideTerrain(terrain, navHit.position))
         {
             groundedPosition = navHit.position;
             return true;
         }
 
-        float rayStartHeight = hasWorldBounds ? Mathf.Max(worldBounds.max.y + 100f, playerHeight + 100f) : playerHeight + 100f;
-        Vector3 rayOrigin = new Vector3(candidate.x, rayStartHeight, candidate.z);
-        float rayDistance = hasWorldBounds ? worldBounds.size.y + 250f : 500f;
-        RaycastHit[] groundHits = Physics.RaycastAll(rayOrigin, Vector3.down, rayDistance,
-            Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
-        System.Array.Sort(groundHits, (a, b) => a.distance.CompareTo(b.distance));
-        foreach (RaycastHit groundHit in groundHits)
-        {
-            if (IsWaterObject(groundHit.transform) || groundHit.normal.y < 0.45f ||
-                hasWaterline && groundHit.point.y <= waterlineY + 0.5f ||
-                hasWorldBounds && (groundHit.point.y < worldBounds.min.y - 2f || groundHit.point.y > worldBounds.max.y + 4f) ||
-                !hasWorldBounds && Mathf.Abs(groundHit.point.y - playerHeight) > 12f)
-                continue;
-
-            groundedPosition = groundHit.point;
-            return true;
-        }
+        // The terrain itself is authoritative; this fallback still guarantees
+        // that a zombie never spawns on a prop, collider, or water object.
+        groundedPosition = terrainPoint;
+        return true;
 
         groundedPosition = default;
         return false;
+    }
+
+    private static Terrain FindEnvironmentTerrain()
+    {
+        if (configuredSpawnTerrain != null)
+            return configuredSpawnTerrain;
+
+        Terrain[] terrains = FindObjectsByType<Terrain>(FindObjectsSortMode.None);
+        foreach (Terrain terrain in terrains)
+        {
+            if (!string.Equals(terrain.gameObject.scene.name, "Scene_A", System.StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            for (Transform current = terrain.transform; current != null; current = current.parent)
+            {
+                if (string.Equals(current.name, "Environment", System.StringComparison.OrdinalIgnoreCase))
+                    return terrain;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool IsInsideTerrain(Terrain terrain, Vector3 position)
+    {
+        Vector3 terrainOrigin = terrain.transform.position;
+        Vector3 terrainSize = terrain.terrainData.size;
+        return position.x >= terrainOrigin.x && position.x <= terrainOrigin.x + terrainSize.x &&
+            position.z >= terrainOrigin.z && position.z <= terrainOrigin.z + terrainSize.z;
     }
 
     private static bool IsSeparatedFromZombies(Vector3 position, InfestedZombie[] zombies)

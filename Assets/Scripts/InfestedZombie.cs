@@ -18,6 +18,7 @@ public sealed class InfestedZombie : MonoBehaviour
     private const string Pack1Path = "InfestedGrounds/Zombie/Animations/Pack1";
     private const string Pack2Path = "InfestedGrounds/Zombie/Animations/Pack2";
     private static Material[] zombieMaterials;
+    private static Material bloodSplashMaterial;
     private static AudioClip growlClip;
     private static readonly Dictionary<string, AnimationClip> clipAssetCache = new Dictionary<string, AnimationClip>();
     private static float nextGlobalNeckBiteTime;
@@ -37,12 +38,21 @@ public sealed class InfestedZombie : MonoBehaviour
     [SerializeField, Min(0.1f)] private float hitRecoilMass = 70f;
     [SerializeField, Min(0f)] private float hitRecoilDamping = 12f;
 
+    [Header("Zombie Effects")]
+    [SerializeField] private Color bloodSplashColor = new Color(0.28f, 0.005f, 0.002f, 0.95f);
+    [SerializeField, Min(0.01f)] private float bloodSplashSize = 0.12f;
+    [SerializeField, Min(0.05f)] private float bloodSplashLifetime = 0.28f;
+    [SerializeField] private Material dissolveMaterial;
+    [SerializeField, Min(0.1f)] private float dissolveDuration = 1.25f;
+    [SerializeField] private Color dissolveEdgeColor = new Color(0.35f, 0.008f, 0.003f, 1f);
+
     private Transform player;
     private Animator animator;
     private NavMeshAgent agent;
     private CapsuleCollider bodyCollider;
     private Rigidbody corpseRigidbody;
     private Coroutine hitRecoilRoutine;
+    private readonly List<Material> dissolveMaterials = new List<Material>();
     private InfestedPlayerHealth playerHealth;
     private AudioSource growlSource;
     private float health;
@@ -63,7 +73,6 @@ public sealed class InfestedZombie : MonoBehaviour
     private List<KeyValuePair<AnimationClip, AnimationClip>> animationOverrides;
     private Dictionary<string, AnimationClip> defaultStateClips;
     private bool neckBiting;
-
     public float DamagePerBullet => damagePerBullet;
     public bool IsDead => dead;
     public float DeadForSeconds => dead ? Time.time - deathTime : 0f;
@@ -89,6 +98,13 @@ public sealed class InfestedZombie : MonoBehaviour
             ApplyZombieMaterials();
         animator = GetComponentInChildren<Animator>();
         bodyCollider = GetComponent<CapsuleCollider>();
+        corpseRigidbody = GetComponent<Rigidbody>();
+        if (corpseRigidbody == null)
+            corpseRigidbody = gameObject.AddComponent<Rigidbody>();
+        corpseRigidbody.mass = hitRecoilMass;
+        corpseRigidbody.useGravity = true;
+        corpseRigidbody.isKinematic = true;
+        corpseRigidbody.collisionDetectionMode = CollisionDetectionMode.Continuous;
         bodyCollider.center = new Vector3(0f, 0.9f, 0f);
         bodyCollider.height = 1.8f;
         bodyCollider.radius = 0.38f;
@@ -116,7 +132,9 @@ public sealed class InfestedZombie : MonoBehaviour
             agent.speed = chaseSpeed;
             agent.acceleration = 12f;
             agent.angularSpeed = 540f;
-            agent.stoppingDistance = attackRange * 0.8f;
+            // Stop at the player's collider, not at an arbitrary visual distance.
+            // This lets the contact test below be the only attack gate.
+            agent.stoppingDistance = 0.05f;
             agent.updateRotation = false;
             agent.updatePosition = true;
             agent.height = 1.8f;
@@ -249,7 +267,7 @@ public sealed class InfestedZombie : MonoBehaviour
             return;
         }
 
-        if (distance <= attackRange)
+        if (distance <= attackRange && IsPlayerInAttackContact())
         {
             StopMoving();
             Face(toPlayer);
@@ -267,7 +285,11 @@ public sealed class InfestedZombie : MonoBehaviour
                 }
                 Play("Z_Attack", true);
                 if (playerHealth != null)
-                    playerHealth.TakeDamage(attackDamage);
+                {
+                    Vector3 hitDirection = player.position - transform.position;
+                    hitDirection.y = 0f;
+                    playerHealth.TakeDamage(attackDamage, hitDirection);
+                }
             }
             return;
         }
@@ -296,9 +318,15 @@ public sealed class InfestedZombie : MonoBehaviour
 
     public void TakeDamage(float damage, Vector3 hitDirection)
     {
+        TakeDamage(damage, hitDirection, transform.position);
+    }
+
+    public void TakeDamage(float damage, Vector3 hitDirection, Vector3 hitPoint)
+    {
         if (dead || damage <= 0f)
             return;
 
+        SpawnBloodSplash(hitPoint, hitDirection);
         health = Mathf.Max(0f, health - damage);
         if (health <= 0f)
             Die(hitDirection);
@@ -317,6 +345,17 @@ public sealed class InfestedZombie : MonoBehaviour
         Play("Z_Idle", true);
     }
 
+    public void StopTargetingPlayer()
+    {
+        player = null;
+        playerHealth = null;
+        neckBiting = false;
+        specialAnimationUntil = 0f;
+        StopMoving();
+        if (agent != null && agent.enabled && agent.isOnNavMesh)
+            agent.ResetPath();
+    }
+
     private void Die(Vector3 hitDirection)
     {
         dead = true;
@@ -329,10 +368,7 @@ public sealed class InfestedZombie : MonoBehaviour
         if (agent != null && agent.enabled)
             agent.enabled = false;
         bodyCollider.enabled = true;
-        string deathAnimation = Vector3.Dot(transform.forward, hitDirection.normalized) >= 0f
-            ? "Z_FallingForward"
-            : "Z_FallingBack";
-        Play(deathAnimation, true);
+        StartDissolve();
         StartCoroutine(EnableDeathPhysics(hitDirection));
     }
 
@@ -346,12 +382,6 @@ public sealed class InfestedZombie : MonoBehaviour
     {
         if (agent != null && agent.enabled)
             agent.enabled = false;
-        if (animator != null)
-            animator.enabled = false;
-
-        corpseRigidbody = GetComponent<Rigidbody>();
-        if (corpseRigidbody == null)
-            corpseRigidbody = gameObject.AddComponent<Rigidbody>();
 
         corpseRigidbody.mass = hitRecoilMass;
         corpseRigidbody.linearVelocity = Vector3.zero;
@@ -385,13 +415,54 @@ public sealed class InfestedZombie : MonoBehaviour
         hitRecoilRoutine = null;
     }
 
+    private void SpawnBloodSplash(Vector3 hitPoint, Vector3 hitDirection)
+    {
+        Shader splashShader = Shader.Find("Infested/BloodSplashCircle");
+        if (splashShader == null)
+            return;
+
+        Vector3 normal = hitDirection.sqrMagnitude > 0.001f ? -hitDirection.normalized : Vector3.up;
+        GameObject splash = new GameObject("Blood Splash Circle");
+        splash.transform.SetPositionAndRotation(hitPoint + normal * 0.01f,
+            Quaternion.LookRotation(normal));
+
+        ParticleSystem particles = splash.AddComponent<ParticleSystem>();
+        ParticleSystem.MainModule main = particles.main;
+        main.duration = bloodSplashLifetime;
+        main.loop = false;
+        main.startLifetime = bloodSplashLifetime;
+        main.startSpeed = new ParticleSystem.MinMaxCurve(0.05f, 0.35f);
+        main.startSize = new ParticleSystem.MinMaxCurve(bloodSplashSize * 0.65f, bloodSplashSize);
+        main.startColor = bloodSplashColor;
+        main.simulationSpace = ParticleSystemSimulationSpace.Local;
+
+        ParticleSystem.EmissionModule emission = particles.emission;
+        emission.rateOverTime = 0f;
+        emission.SetBursts(new[] { new ParticleSystem.Burst(0f, 5, 7) });
+
+        ParticleSystem.ShapeModule shape = particles.shape;
+        shape.shapeType = ParticleSystemShapeType.Circle;
+        shape.radius = bloodSplashSize * 0.18f;
+
+        ParticleSystemRenderer renderer = splash.GetComponent<ParticleSystemRenderer>();
+        if (bloodSplashMaterial == null)
+        {
+            bloodSplashMaterial = new Material(splashShader)
+            {
+                name = "Runtime Blood Splash Circle Material",
+                hideFlags = HideFlags.HideAndDontSave
+            };
+        }
+        if (bloodSplashMaterial.HasProperty("_BaseColor"))
+            bloodSplashMaterial.SetColor("_BaseColor", bloodSplashColor);
+        renderer.material = bloodSplashMaterial;
+        renderer.renderMode = ParticleSystemRenderMode.Billboard;
+        particles.Play();
+        Destroy(splash, bloodSplashLifetime + 0.1f);
+    }
+
     private IEnumerator EnableDeathPhysics(Vector3 hitDirection)
     {
-        yield return new WaitForSeconds(0.8f);
-
-        if (this == null)
-            yield break;
-
         if (animator != null)
             animator.enabled = false;
 
@@ -402,14 +473,72 @@ public sealed class InfestedZombie : MonoBehaviour
             corpseRigidbody = gameObject.AddComponent<Rigidbody>();
 
         corpseRigidbody.mass = 70f;
-        corpseRigidbody.linearDamping = 2.5f;
-        corpseRigidbody.angularDamping = 4f;
+        corpseRigidbody.linearDamping = 0.8f;
+        corpseRigidbody.angularDamping = 0.8f;
         corpseRigidbody.useGravity = true;
         corpseRigidbody.isKinematic = false;
         corpseRigidbody.collisionDetectionMode = CollisionDetectionMode.Continuous;
         corpseRigidbody.AddForce(hitDirection.normalized * 0.35f + Vector3.up * 0.15f,
             ForceMode.Impulse);
         corpseRigidbody.AddTorque(Random.insideUnitSphere * 0.08f, ForceMode.Impulse);
+
+        const float activeRagdollDuration = 1.2f;
+        float elapsed = 0f;
+        while (elapsed < activeRagdollDuration)
+        {
+            elapsed += Time.deltaTime;
+            float passiveBlend = Mathf.Clamp01(elapsed / activeRagdollDuration);
+            corpseRigidbody.linearDamping = Mathf.Lerp(0.8f, 6f, passiveBlend);
+            corpseRigidbody.angularDamping = Mathf.Lerp(0.8f, 6f, passiveBlend);
+            yield return null;
+        }
+    }
+
+    private void StartDissolve()
+    {
+        if (dissolveMaterial == null)
+            return;
+
+        Renderer[] renderers = GetComponentsInChildren<Renderer>(true);
+        for (int i = 0; i < renderers.Length; i++)
+        {
+            Renderer renderer = renderers[i];
+            Material original = renderer.material;
+            Material instance = new Material(dissolveMaterial);
+            if (original.HasProperty("_BaseMap") && instance.HasProperty("_BaseMap"))
+                instance.SetTexture("_BaseMap", original.GetTexture("_BaseMap"));
+            if (original.HasProperty("_BaseColor") && instance.HasProperty("_BaseColor"))
+                instance.SetColor("_BaseColor", original.GetColor("_BaseColor"));
+            if (instance.HasProperty("_EdgeColor"))
+                instance.SetColor("_EdgeColor", dissolveEdgeColor);
+            if (instance.HasProperty("_DissolveAmount"))
+            {
+                instance.SetFloat("_DissolveAmount", 0f);
+                renderer.material = instance;
+                dissolveMaterials.Add(instance);
+            }
+            else
+            {
+                Destroy(instance);
+            }
+        }
+
+        if (dissolveMaterials.Count > 0)
+            StartCoroutine(DissolveRoutine());
+    }
+
+    private IEnumerator DissolveRoutine()
+    {
+        float elapsed = 0f;
+        while (elapsed < dissolveDuration)
+        {
+            elapsed += Time.deltaTime;
+            float amount = Mathf.Clamp01(elapsed / dissolveDuration);
+            for (int i = 0; i < dissolveMaterials.Count; i++)
+                if (dissolveMaterials[i] != null)
+                    dissolveMaterials[i].SetFloat("_DissolveAmount", amount);
+            yield return null;
+        }
     }
 
     private void SnapCorpseToGround()
@@ -435,6 +564,33 @@ public sealed class InfestedZombie : MonoBehaviour
     {
         if (agent != null && agent.enabled && agent.isOnNavMesh)
             agent.ResetPath();
+    }
+
+    private bool IsPlayerInAttackContact()
+    {
+        if (bodyCollider == null || !bodyCollider.enabled || playerHealth == null)
+            return false;
+
+        Collider[] playerColliders = playerHealth.GetComponentsInChildren<Collider>(true);
+        for (int i = 0; i < playerColliders.Length; i++)
+        {
+            Collider playerCollider = playerColliders[i];
+            if (playerCollider == null || !playerCollider.enabled || !playerCollider.gameObject.activeInHierarchy)
+                continue;
+
+            // Bounds provide a cheap vertical and horizontal broad-phase check.
+            // ComputePenetration confirms that the two actual collider shapes overlap.
+            if (!bodyCollider.bounds.Intersects(playerCollider.bounds))
+                continue;
+
+            if (Physics.ComputePenetration(
+                    bodyCollider, bodyCollider.transform.position, bodyCollider.transform.rotation,
+                    playerCollider, playerCollider.transform.position, playerCollider.transform.rotation,
+                    out _, out _))
+                return true;
+        }
+
+        return false;
     }
 
     public void SetSimulationActive(bool active)
