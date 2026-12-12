@@ -229,7 +229,14 @@ namespace InfimaGames.LowPolyShooterPack
             //If there's something blocking, then we can aim directly at that thing, which will result in more accurate shooting.
             if (Physics.Raycast(new Ray(playerCamera.position, playerCamera.forward),
                 out RaycastHit hit, maximumDistance, mask))
+            {
                 rotation = Quaternion.LookRotation(hit.point - muzzleSocket.position);
+
+                // Apply damage from the same camera-aim ray used to place the visible shot.
+                InfestedZombie zombie = hit.collider.GetComponentInParent<InfestedZombie>();
+                if (zombie != null)
+                    zombie.TakeDamage(zombie.DamagePerBullet, -playerCamera.forward);
+            }
                 
             //Spawn projectile from the projectile spawn point.
             GameObject projectile = Instantiate(prefabProjectile, muzzleSocket.position, rotation);

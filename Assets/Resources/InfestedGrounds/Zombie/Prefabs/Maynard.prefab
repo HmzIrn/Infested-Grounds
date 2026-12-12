@@ -1,0 +1,156 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1001 &271024035559621073
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 0}
+    m_Modifications:
+    - target: {fileID: -8679921383154817045, guid: 26447490de552f54588557cc39eb53c3,
+        type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 26447490de552f54588557cc39eb53c3,
+        type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 26447490de552f54588557cc39eb53c3,
+        type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 26447490de552f54588557cc39eb53c3,
+        type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 26447490de552f54588557cc39eb53c3,
+        type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 26447490de552f54588557cc39eb53c3,
+        type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 26447490de552f54588557cc39eb53c3,
+        type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 26447490de552f54588557cc39eb53c3,
+        type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 26447490de552f54588557cc39eb53c3,
+        type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 26447490de552f54588557cc39eb53c3,
+        type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 919132149155446097, guid: 26447490de552f54588557cc39eb53c3,
+        type: 3}
+      propertyPath: m_Name
+      value: Maynard
+      objectReference: {fileID: 0}
+    - target: {fileID: 5465940246521907071, guid: 26447490de552f54588557cc39eb53c3,
+        type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5465940246521907071, guid: 26447490de552f54588557cc39eb53c3,
+        type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5465940246521907071, guid: 26447490de552f54588557cc39eb53c3,
+        type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0.01
+      objectReference: {fileID: 0}
+    - target: {fileID: 6749314087805099976, guid: 26447490de552f54588557cc39eb53c3,
+        type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0.785
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents:
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 26447490de552f54588557cc39eb53c3,
+        type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 2866831279058187145}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 26447490de552f54588557cc39eb53c3,
+        type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 7017119948397665364}
+  m_SourcePrefab: {fileID: 100100000, guid: 26447490de552f54588557cc39eb53c3, type: 3}
+--- !u!1 &1081909809211702400 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 919132149155446097, guid: 26447490de552f54588557cc39eb53c3,
+    type: 3}
+  m_PrefabInstance: {fileID: 271024035559621073}
+  m_PrefabAsset: {fileID: 0}
+--- !u!136 &2866831279058187145
+CapsuleCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1081909809211702400}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 2
+  m_Radius: 0.5
+  m_Height: 1
+  m_Direction: 1
+  m_Center: {x: 0, y: 0, z: 0}
+--- !u!114 &7017119948397665364
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1081909809211702400}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a48741a02e3746440ba32e776629026e, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::InfestedZombie
+  maximumHealth: 100
+  damagePerBullet: 25
+  awarenessRange: 15
+  attackRange: 0.7
+  attackInterval: 1.8
+  attackDamage: 10
+  chaseSpeed: 1
+  neckBiteChancePerAttack: 0.05
+  hitRecoilImpulse: 0.1
+  hitRecoilDuration: 0.2
+  hitRecoilMass: 50
+  hitRecoilDamping: 25
+  spawnDeathFlames: 1
+  spawnBloodOnHit: 1
+  deathFlameDuration: 5
+  deathFlameSize: 1.8
+  bloodParticleCount: 6
