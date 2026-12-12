@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Collections;
 using UnityEngine;
 using UnityEngine.AI;
 
@@ -30,10 +31,25 @@ public sealed class InfestedZombie : MonoBehaviour
     [SerializeField, Min(0.1f)] private float chaseSpeed = 2.8f;
     [SerializeField, Range(0f, 1f)] private float neckBiteChancePerAttack = 0.05f;
 
+    [Header("Hit Recoil")]
+    [SerializeField, Min(0f)] private float hitRecoilImpulse = 0.025f;
+    [SerializeField, Min(0.1f)] private float hitRecoilDuration = 0.12f;
+    [SerializeField, Min(0.1f)] private float hitRecoilMass = 70f;
+    [SerializeField, Min(0f)] private float hitRecoilDamping = 12f;
+
+    [Header("Death and Hit VFX")]
+    [SerializeField] private bool spawnDeathFlames = true;
+    [SerializeField] private bool spawnBloodOnHit = true;
+    [SerializeField, Min(0.1f)] private float deathFlameDuration = 1.2f;
+    [SerializeField, Min(0.1f)] private float deathFlameSize = 1.2f;
+    [SerializeField, Range(1, 24)] private int bloodParticleCount = 8;
+
     private Transform player;
     private Animator animator;
     private NavMeshAgent agent;
     private CapsuleCollider bodyCollider;
+    private Rigidbody corpseRigidbody;
+    private Coroutine hitRecoilRoutine;
     private InfestedPlayerHealth playerHealth;
     private AudioSource growlSource;
     private float health;
@@ -42,6 +58,7 @@ public sealed class InfestedZombie : MonoBehaviour
     private bool dead;
     private int currentAnimation;
     private float deathTime;
+    private float corpseLifetime;
     private bool simulationActive = true;
     private float nextGrowlTime;
     private float specialAnimationUntil;
@@ -57,6 +74,7 @@ public sealed class InfestedZombie : MonoBehaviour
     public float DamagePerBullet => damagePerBullet;
     public bool IsDead => dead;
     public float DeadForSeconds => dead ? Time.time - deathTime : 0f;
+    public float CorpseLifetime => corpseLifetime;
 
     public void Initialize(Transform playerTransform, float healthOverride = 0f)
     {
@@ -72,7 +90,9 @@ public sealed class InfestedZombie : MonoBehaviour
     private void Awake()
     {
         health = maximumHealth;
-        if (gameObject.name == "Zombie")
+        corpseLifetime = Random.Range(3f, 5f);
+        if (gameObject.name == "Zombie" ||
+            gameObject.name.StartsWith("Walker", System.StringComparison.OrdinalIgnoreCase))
             ApplyZombieMaterials();
         animator = GetComponentInChildren<Animator>();
         bodyCollider = GetComponent<CapsuleCollider>();
@@ -270,12 +290,21 @@ public sealed class InfestedZombie : MonoBehaviour
 
     public void TakeDamage(float damage, Vector3 hitDirection)
     {
+        TakeDamage(damage, hitDirection, transform.position + Vector3.up * 0.95f);
+    }
+
+    public void TakeDamage(float damage, Vector3 hitDirection, Vector3 hitPoint)
+    {
         if (dead || damage <= 0f)
             return;
 
         health = Mathf.Max(0f, health - damage);
+        if (spawnBloodOnHit)
+            SpawnBloodBurst(hitDirection, hitPoint);
         if (health <= 0f)
             Die(hitDirection);
+        else
+            StartHitRecoil(hitDirection);
     }
 
     public void EndNeckBite(bool escaped)
@@ -293,13 +322,213 @@ public sealed class InfestedZombie : MonoBehaviour
     {
         dead = true;
         deathTime = Time.time;
+        if (hitRecoilRoutine != null)
+        {
+            StopCoroutine(hitRecoilRoutine);
+            hitRecoilRoutine = null;
+        }
         if (agent != null && agent.enabled)
             agent.enabled = false;
-        bodyCollider.enabled = false;
+        bodyCollider.enabled = true;
         string deathAnimation = Vector3.Dot(transform.forward, hitDirection.normalized) >= 0f
             ? "Z_FallingForward"
             : "Z_FallingBack";
         Play(deathAnimation, true);
+        if (spawnDeathFlames)
+            SpawnDeathFlames();
+        StartCoroutine(EnableDeathPhysics(hitDirection));
+    }
+
+    private void StartHitRecoil(Vector3 hitDirection)
+    {
+        if (hitRecoilRoutine == null && hitDirection.sqrMagnitude > 0.001f)
+            hitRecoilRoutine = StartCoroutine(HitRecoil(hitDirection));
+    }
+
+    private IEnumerator HitRecoil(Vector3 hitDirection)
+    {
+        if (agent != null && agent.enabled)
+            agent.enabled = false;
+        if (animator != null)
+            animator.enabled = false;
+
+        corpseRigidbody = GetComponent<Rigidbody>();
+        if (corpseRigidbody == null)
+            corpseRigidbody = gameObject.AddComponent<Rigidbody>();
+
+        corpseRigidbody.mass = hitRecoilMass;
+        corpseRigidbody.linearVelocity = Vector3.zero;
+        corpseRigidbody.angularVelocity = Vector3.zero;
+        corpseRigidbody.isKinematic = false;
+        corpseRigidbody.useGravity = true;
+        corpseRigidbody.linearDamping = hitRecoilDamping;
+        corpseRigidbody.angularDamping = hitRecoilDamping;
+        corpseRigidbody.collisionDetectionMode = CollisionDetectionMode.Continuous;
+        corpseRigidbody.AddForce(hitDirection.normalized * hitRecoilImpulse,
+            ForceMode.Impulse);
+
+        yield return new WaitForSeconds(hitRecoilDuration);
+
+        if (dead)
+            yield break;
+
+        corpseRigidbody.linearVelocity = Vector3.zero;
+        corpseRigidbody.angularVelocity = Vector3.zero;
+        corpseRigidbody.isKinematic = true;
+        if (animator != null)
+            animator.enabled = simulationActive;
+
+        if (agent != null && NavMesh.SamplePosition(transform.position, out NavMeshHit navHit,
+                2f, NavMesh.AllAreas))
+        {
+            agent.enabled = true;
+            agent.Warp(navHit.position);
+        }
+
+        hitRecoilRoutine = null;
+    }
+
+    private void SpawnDeathFlames()
+    {
+        GameObject effectObject = new GameObject("Death Black Flames");
+        effectObject.transform.SetParent(transform, false);
+        effectObject.transform.localPosition = Vector3.up * 0.9f;
+        ParticleSystem particles = effectObject.AddComponent<ParticleSystem>();
+        ParticleSystem.MainModule main = particles.main;
+        main.duration = deathFlameDuration;
+        main.loop = false;
+        main.startLifetime = new ParticleSystem.MinMaxCurve(0.45f, 0.95f);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(0.15f, 0.65f);
+        main.startSize = new ParticleSystem.MinMaxCurve(deathFlameSize * 0.45f, deathFlameSize);
+        main.startColor = new Color(0.12f, 0.008f, 0.004f, 0.95f);
+        main.gravityModifier = -0.08f;
+        main.maxParticles = 18;
+        ParticleSystem.EmissionModule emission = particles.emission;
+        emission.rateOverTime = 14f;
+        ParticleSystem.ShapeModule shape = particles.shape;
+        shape.shapeType = ParticleSystemShapeType.Cone;
+        shape.angle = 22f;
+        shape.radius = 0.35f;
+        ParticleSystem.VelocityOverLifetimeModule velocity = particles.velocityOverLifetime;
+        velocity.enabled = true;
+        velocity.y = new ParticleSystem.MinMaxCurve(0.8f, 1.6f);
+        ParticleSystem.SizeOverLifetimeModule size = particles.sizeOverLifetime;
+        size.enabled = true;
+        size.size = new ParticleSystem.MinMaxCurve(1f,
+            new AnimationCurve(new Keyframe(0f, 0.25f), new Keyframe(0.35f, 1f),
+                new Keyframe(1f, 0f)));
+        ParticleSystem.ColorOverLifetimeModule color = particles.colorOverLifetime;
+        color.enabled = true;
+        color.color = new ParticleSystem.MinMaxGradient(new Gradient
+        {
+            colorKeys = new[]
+            {
+                new GradientColorKey(new Color(0.18f, 0.01f, 0.005f), 0f),
+                new GradientColorKey(new Color(0.035f, 0.002f, 0.001f), 0.55f),
+                new GradientColorKey(Color.black, 1f)
+            },
+            alphaKeys = new[]
+            {
+                new GradientAlphaKey(0.9f, 0f),
+                new GradientAlphaKey(0.65f, 0.55f),
+                new GradientAlphaKey(0f, 1f)
+            }
+        });
+        ParticleSystemRenderer renderer = particles.GetComponent<ParticleSystemRenderer>();
+        Shader shader = Shader.Find("Particles/Alpha Blended");
+        if (shader == null)
+            shader = Shader.Find("Particles/Standard Unlit");
+        if (shader != null)
+        {
+            Material particleMaterial = new Material(shader);
+            particleMaterial.mainTexture = Texture2D.whiteTexture;
+            renderer.material = particleMaterial;
+        }
+        particles.Play();
+        effectObject.transform.SetParent(null, true);
+        Destroy(effectObject, deathFlameDuration + 1f);
+    }
+
+    private void SpawnBloodBurst(Vector3 hitDirection, Vector3 hitPoint)
+    {
+        GameObject effectObject = new GameObject("Zombie Blood Burst");
+        effectObject.transform.position = hitPoint;
+        if (hitDirection.sqrMagnitude > 0.001f)
+            effectObject.transform.rotation = Quaternion.LookRotation(hitDirection.normalized);
+        ParticleSystem particles = effectObject.AddComponent<ParticleSystem>();
+        ParticleSystem.MainModule main = particles.main;
+        main.duration = 0.15f;
+        main.loop = false;
+        main.startLifetime = new ParticleSystem.MinMaxCurve(0.18f, 0.42f);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(1.2f, 2.8f);
+        main.startSize = new ParticleSystem.MinMaxCurve(0.025f, 0.07f);
+        main.startColor = new Color(0.32f, 0.005f, 0.002f, 0.95f);
+        main.maxParticles = bloodParticleCount;
+        ParticleSystem.EmissionModule emission = particles.emission;
+        emission.rateOverTime = 0f;
+        emission.SetBursts(new[] { new ParticleSystem.Burst(0f, (short)bloodParticleCount) });
+        ParticleSystem.ShapeModule shape = particles.shape;
+        shape.shapeType = ParticleSystemShapeType.Cone;
+        shape.angle = 25f;
+        shape.radius = 0.03f;
+        ParticleSystemRenderer renderer = particles.GetComponent<ParticleSystemRenderer>();
+        Shader shader = Shader.Find("Particles/Alpha Blended");
+        if (shader == null)
+            shader = Shader.Find("Particles/Standard Unlit");
+        if (shader != null)
+        {
+            Material particleMaterial = new Material(shader);
+            particleMaterial.mainTexture = Texture2D.whiteTexture;
+            renderer.material = particleMaterial;
+        }
+        particles.Play();
+        Destroy(effectObject, 1f);
+    }
+
+    private IEnumerator EnableDeathPhysics(Vector3 hitDirection)
+    {
+        yield return new WaitForSeconds(0.8f);
+
+        if (this == null)
+            yield break;
+
+        if (animator != null)
+            animator.enabled = false;
+
+        SnapCorpseToGround();
+
+        corpseRigidbody = GetComponent<Rigidbody>();
+        if (corpseRigidbody == null)
+            corpseRigidbody = gameObject.AddComponent<Rigidbody>();
+
+        corpseRigidbody.mass = 70f;
+        corpseRigidbody.linearDamping = 2.5f;
+        corpseRigidbody.angularDamping = 4f;
+        corpseRigidbody.useGravity = true;
+        corpseRigidbody.isKinematic = false;
+        corpseRigidbody.collisionDetectionMode = CollisionDetectionMode.Continuous;
+        corpseRigidbody.AddForce(hitDirection.normalized * 0.35f + Vector3.up * 0.15f,
+            ForceMode.Impulse);
+        corpseRigidbody.AddTorque(Random.insideUnitSphere * 0.08f, ForceMode.Impulse);
+    }
+
+    private void SnapCorpseToGround()
+    {
+        bool colliderWasEnabled = bodyCollider != null && bodyCollider.enabled;
+        if (bodyCollider != null)
+            bodyCollider.enabled = false;
+
+        if (Physics.Raycast(transform.position + Vector3.up * 2.5f, Vector3.down,
+                out RaycastHit groundHit, 8f, Physics.DefaultRaycastLayers,
+                QueryTriggerInteraction.Ignore))
+        {
+            Vector3 groundedPosition = transform.position;
+            groundedPosition.y = groundHit.point.y;
+            transform.position = groundedPosition;
+        }
+
+        if (bodyCollider != null)
+            bodyCollider.enabled = colliderWasEnabled;
     }
 
     private void StopMoving()
