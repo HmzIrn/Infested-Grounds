@@ -6,39 +6,32 @@ using UnityEngine.AI;
 /// <summary>Maintains a small zombie population across the playable world.</summary>
 public sealed class ZombieEncounterBootstrap : MonoBehaviour
 {
-    private const string ZombieResourcePath = "InfestedGrounds/Zombie/Models/Walker";
-    private const string MaynardResourcePath = "InfestedGrounds/Zombie/Models/Maynard";
     private const float MaynardSpawnChance = 0.5f;
     private const float MaynardHealth = 250f;
-    private const int TargetPopulation = 100;
+    private const int TargetPopulation = 10;
     private const float MinimumSpawnDistanceFromPlayer = 25f;
     private const float FallbackSpawnMaximumDistance = 40f;
     private const int VisibleFarSpawnCount = 8;
     private const float VisibleFarSpawnMinimum = 40f;
     private const float VisibleFarSpawnMaximum = 80f;
     private const float SimulationRange = 50f;
-    private const float CorpseLifetime = 30f;
     private const float ReconcileInterval = 0.1f;
     private const float MinimumZombieSpacing = 9f;
 
-    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-    private static void CreateForLoadedScene()
-    {
-        new GameObject("Zombie Encounter Bootstrap").AddComponent<ZombieEncounterBootstrap>();
-    }
+    [Header("Zombie Prefabs")]
+    [SerializeField] private GameObject walkerPrefab;
+    [SerializeField] private GameObject maynardPrefab;
 
     private IEnumerator Start()
     {
-        GameObject zombieModel = Resources.Load<GameObject>(ZombieResourcePath);
-        if (zombieModel == null)
+        if (walkerPrefab == null)
         {
-            Debug.LogError($"Zombie model missing from Resources/{ZombieResourcePath}.");
+            Debug.LogError("Walker zombie prefab is not assigned on Zombie Encounter Bootstrap.");
             Destroy(gameObject);
             yield break;
         }
-        GameObject maynardModel = Resources.Load<GameObject>(MaynardResourcePath);
-        if (maynardModel == null)
-            Debug.LogWarning($"Maynard model missing from Resources/{MaynardResourcePath}; only Walker zombies will spawn.");
+        if (maynardPrefab == null)
+            Debug.LogWarning("Maynard zombie prefab is not assigned; only Walker zombies will spawn.");
 
         Transform player = null;
         for (int attempt = 0; attempt < 40 && player == null; attempt++)
@@ -80,7 +73,7 @@ public sealed class ZombieEncounterBootstrap : MonoBehaviour
 
                 if (zombie.IsDead)
                 {
-                    if (distance > SimulationRange || zombie.DeadForSeconds >= CorpseLifetime)
+                    if (zombie.DeadForSeconds >= zombie.CorpseLifetime)
                         Destroy(zombie.gameObject);
                     continue;
                 }
@@ -108,11 +101,13 @@ public sealed class ZombieEncounterBootstrap : MonoBehaviour
 
                 if (foundPosition)
                 {
-                    bool spawnMaynard = maynardModel != null && Random.value < MaynardSpawnChance;
-                    GameObject zombieObject = Instantiate(spawnMaynard ? maynardModel : zombieModel,
+                    bool spawnMaynard = maynardPrefab != null && Random.value < MaynardSpawnChance;
+                    GameObject zombieObject = Instantiate(spawnMaynard ? maynardPrefab : walkerPrefab,
                         spawnPosition, Quaternion.identity);
                     zombieObject.name = spawnMaynard ? "Maynard" : "Zombie";
-                    InfestedZombie zombie = zombieObject.AddComponent<InfestedZombie>();
+                    InfestedZombie zombie = zombieObject.GetComponent<InfestedZombie>();
+                    if (zombie == null)
+                        zombie = zombieObject.AddComponent<InfestedZombie>();
                     zombie.Initialize(player, spawnMaynard ? MaynardHealth : 100f);
                     zombie.SetSimulationActive(HorizontalDistance(spawnPosition, player.position) <= SimulationRange);
                     Debug.Log($"Spawned zombie at {spawnPosition:F1}; player at {player.position:F1}.");

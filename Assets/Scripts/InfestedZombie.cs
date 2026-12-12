@@ -37,13 +37,6 @@ public sealed class InfestedZombie : MonoBehaviour
     [SerializeField, Min(0.1f)] private float hitRecoilMass = 70f;
     [SerializeField, Min(0f)] private float hitRecoilDamping = 12f;
 
-    [Header("Death and Hit VFX")]
-    [SerializeField] private bool spawnDeathFlames = true;
-    [SerializeField] private bool spawnBloodOnHit = true;
-    [SerializeField, Min(0.1f)] private float deathFlameDuration = 1.2f;
-    [SerializeField, Min(0.1f)] private float deathFlameSize = 1.2f;
-    [SerializeField, Range(1, 24)] private int bloodParticleCount = 8;
-
     private Transform player;
     private Animator animator;
     private NavMeshAgent agent;
@@ -290,17 +283,10 @@ public sealed class InfestedZombie : MonoBehaviour
 
     public void TakeDamage(float damage, Vector3 hitDirection)
     {
-        TakeDamage(damage, hitDirection, transform.position + Vector3.up * 0.95f);
-    }
-
-    public void TakeDamage(float damage, Vector3 hitDirection, Vector3 hitPoint)
-    {
         if (dead || damage <= 0f)
             return;
 
         health = Mathf.Max(0f, health - damage);
-        if (spawnBloodOnHit)
-            SpawnBloodBurst(hitDirection, hitPoint);
         if (health <= 0f)
             Die(hitDirection);
         else
@@ -334,8 +320,6 @@ public sealed class InfestedZombie : MonoBehaviour
             ? "Z_FallingForward"
             : "Z_FallingBack";
         Play(deathAnimation, true);
-        if (spawnDeathFlames)
-            SpawnDeathFlames();
         StartCoroutine(EnableDeathPhysics(hitDirection));
     }
 
@@ -386,103 +370,6 @@ public sealed class InfestedZombie : MonoBehaviour
         }
 
         hitRecoilRoutine = null;
-    }
-
-    private void SpawnDeathFlames()
-    {
-        GameObject effectObject = new GameObject("Death Black Flames");
-        effectObject.transform.SetParent(transform, false);
-        effectObject.transform.localPosition = Vector3.up * 0.9f;
-        ParticleSystem particles = effectObject.AddComponent<ParticleSystem>();
-        ParticleSystem.MainModule main = particles.main;
-        main.duration = deathFlameDuration;
-        main.loop = false;
-        main.startLifetime = new ParticleSystem.MinMaxCurve(0.45f, 0.95f);
-        main.startSpeed = new ParticleSystem.MinMaxCurve(0.15f, 0.65f);
-        main.startSize = new ParticleSystem.MinMaxCurve(deathFlameSize * 0.45f, deathFlameSize);
-        main.startColor = new Color(0.12f, 0.008f, 0.004f, 0.95f);
-        main.gravityModifier = -0.08f;
-        main.maxParticles = 18;
-        ParticleSystem.EmissionModule emission = particles.emission;
-        emission.rateOverTime = 14f;
-        ParticleSystem.ShapeModule shape = particles.shape;
-        shape.shapeType = ParticleSystemShapeType.Cone;
-        shape.angle = 22f;
-        shape.radius = 0.35f;
-        ParticleSystem.VelocityOverLifetimeModule velocity = particles.velocityOverLifetime;
-        velocity.enabled = true;
-        velocity.y = new ParticleSystem.MinMaxCurve(0.8f, 1.6f);
-        ParticleSystem.SizeOverLifetimeModule size = particles.sizeOverLifetime;
-        size.enabled = true;
-        size.size = new ParticleSystem.MinMaxCurve(1f,
-            new AnimationCurve(new Keyframe(0f, 0.25f), new Keyframe(0.35f, 1f),
-                new Keyframe(1f, 0f)));
-        ParticleSystem.ColorOverLifetimeModule color = particles.colorOverLifetime;
-        color.enabled = true;
-        color.color = new ParticleSystem.MinMaxGradient(new Gradient
-        {
-            colorKeys = new[]
-            {
-                new GradientColorKey(new Color(0.18f, 0.01f, 0.005f), 0f),
-                new GradientColorKey(new Color(0.035f, 0.002f, 0.001f), 0.55f),
-                new GradientColorKey(Color.black, 1f)
-            },
-            alphaKeys = new[]
-            {
-                new GradientAlphaKey(0.9f, 0f),
-                new GradientAlphaKey(0.65f, 0.55f),
-                new GradientAlphaKey(0f, 1f)
-            }
-        });
-        ParticleSystemRenderer renderer = particles.GetComponent<ParticleSystemRenderer>();
-        Shader shader = Shader.Find("Particles/Alpha Blended");
-        if (shader == null)
-            shader = Shader.Find("Particles/Standard Unlit");
-        if (shader != null)
-        {
-            Material particleMaterial = new Material(shader);
-            particleMaterial.mainTexture = Texture2D.whiteTexture;
-            renderer.material = particleMaterial;
-        }
-        particles.Play();
-        effectObject.transform.SetParent(null, true);
-        Destroy(effectObject, deathFlameDuration + 1f);
-    }
-
-    private void SpawnBloodBurst(Vector3 hitDirection, Vector3 hitPoint)
-    {
-        GameObject effectObject = new GameObject("Zombie Blood Burst");
-        effectObject.transform.position = hitPoint;
-        if (hitDirection.sqrMagnitude > 0.001f)
-            effectObject.transform.rotation = Quaternion.LookRotation(hitDirection.normalized);
-        ParticleSystem particles = effectObject.AddComponent<ParticleSystem>();
-        ParticleSystem.MainModule main = particles.main;
-        main.duration = 0.15f;
-        main.loop = false;
-        main.startLifetime = new ParticleSystem.MinMaxCurve(0.18f, 0.42f);
-        main.startSpeed = new ParticleSystem.MinMaxCurve(1.2f, 2.8f);
-        main.startSize = new ParticleSystem.MinMaxCurve(0.025f, 0.07f);
-        main.startColor = new Color(0.32f, 0.005f, 0.002f, 0.95f);
-        main.maxParticles = bloodParticleCount;
-        ParticleSystem.EmissionModule emission = particles.emission;
-        emission.rateOverTime = 0f;
-        emission.SetBursts(new[] { new ParticleSystem.Burst(0f, (short)bloodParticleCount) });
-        ParticleSystem.ShapeModule shape = particles.shape;
-        shape.shapeType = ParticleSystemShapeType.Cone;
-        shape.angle = 25f;
-        shape.radius = 0.03f;
-        ParticleSystemRenderer renderer = particles.GetComponent<ParticleSystemRenderer>();
-        Shader shader = Shader.Find("Particles/Alpha Blended");
-        if (shader == null)
-            shader = Shader.Find("Particles/Standard Unlit");
-        if (shader != null)
-        {
-            Material particleMaterial = new Material(shader);
-            particleMaterial.mainTexture = Texture2D.whiteTexture;
-            renderer.material = particleMaterial;
-        }
-        particles.Play();
-        Destroy(effectObject, 1f);
     }
 
     private IEnumerator EnableDeathPhysics(Vector3 hitDirection)

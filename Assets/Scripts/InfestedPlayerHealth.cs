@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using InfimaGames.LowPolyShooterPack;
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 /// <summary>Tracks zombie damage without adding an on-screen health bar.</summary>
 public sealed class InfestedPlayerHealth : MonoBehaviour
@@ -39,7 +40,7 @@ public sealed class InfestedPlayerHealth : MonoBehaviour
             return;
         }
 
-        if (Input.GetKeyDown(KeyCode.Space))
+        if (Keyboard.current != null && Keyboard.current.spaceKey.wasPressedThisFrame)
         {
             escapePresses++;
             if (escapePresses >= spacePressesToEscape)
