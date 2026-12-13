@@ -1,9 +1,11 @@
+using System;
 using System.Collections.Generic;
 using InfimaGames.LowPolyShooterPack;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.InputSystem;
+using Random = UnityEngine.Random;
 
 /// <summary>Tracks zombie damage, drives the health HUD, and owns the player death state.</summary>
 public sealed class InfestedPlayerHealth : MonoBehaviour
@@ -29,6 +31,11 @@ public sealed class InfestedPlayerHealth : MonoBehaviour
     public float CurrentHealth { get; private set; }
     public bool IsDead { get; private set; }
     public bool IsGrappled { get; private set; }
+    public float MaximumHealth => maximumHealth;
+    public bool IsInvulnerable => Time.time < invulnerableUntil;
+    public event Action<InfestedPlayerHealth> Died;
+    public event Action<InfestedPlayerHealth> Revived;
+
     private InfestedZombie grappler;
     private readonly List<Behaviour> lockedBehaviours = new List<Behaviour>();
     private readonly List<bool> previousBehaviourStates = new List<bool>();
@@ -44,6 +51,32 @@ public sealed class InfestedPlayerHealth : MonoBehaviour
     private Material vignetteMaterial;
     private bool ragdollActive;
     private Coroutine deathSwayRoutine;
+    private Coroutine deathSequenceRoutine;
+    private float invulnerableUntil;
+
+    private Behaviour[] cachedBehaviours;
+    private bool[] cachedBehaviourStates;
+    private Rigidbody cachedRigidbody;
+    private RigidbodyConstraints cachedConstraints;
+    private bool cachedIsKinematic;
+    private bool cachedUseGravity;
+    private float cachedMass;
+    private RigidbodyInterpolation cachedInterpolation;
+    private CollisionDetectionMode cachedCollisionDetection;
+    private CharacterController cachedCharacterController;
+    private bool cachedCharacterControllerEnabled;
+
+    private readonly List<Rigidbody> ragdollRigidbodies = new List<Rigidbody>();
+    private readonly List<Collider> ragdollColliders = new List<Collider>();
+    private readonly List<Joint> ragdollJoints = new List<Joint>();
+    private readonly List<Transform> ragdollBones = new List<Transform>();
+    private readonly List<Vector3> ragdollBonePositions = new List<Vector3>();
+    private readonly List<Quaternion> ragdollBoneRotations = new List<Quaternion>();
+
+    private AudioSource[] fadedAudioSources;
+    private float[] fadedAudioVolumes;
+    private CapsuleCollider addedDeathCollider;
+    private Rigidbody addedDeathBody;
 
     private void Awake()
     {
@@ -103,7 +136,7 @@ public sealed class InfestedPlayerHealth : MonoBehaviour
 
     public void TakeDamage(float damage, Vector3 hitDirection)
     {
-        if (IsDead || damage <= 0f)
+        if (IsDead || damage <= 0f || Time.time < invulnerableUntil)
             return;
 
         lastDamageTime = Time.time;
@@ -198,6 +231,11 @@ public sealed class InfestedPlayerHealth : MonoBehaviour
         if (ragdollActive)
             return;
 
+        // A mannequin encounter may own the camera when the player dies. Release it
+        // first so the cached behaviour states below describe the normal player.
+        AttackCameraController.ForceRestoreActive();
+        CapturePreDeathState();
+
         ragdollActive = true;
         InfestedZombie releasedBy = grappler;
         grappler = null;
@@ -217,7 +255,10 @@ public sealed class InfestedPlayerHealth : MonoBehaviour
 
         CapsuleCollider ragdollCollider = GetComponent<CapsuleCollider>();
         if (ragdollCollider == null)
+        {
             ragdollCollider = gameObject.AddComponent<CapsuleCollider>();
+            addedDeathCollider = ragdollCollider;
+        }
         ragdollCollider.center = new Vector3(0f, 1f, 0f);
         ragdollCollider.height = 2f;
         ragdollCollider.radius = 0.5f;
@@ -234,7 +275,10 @@ public sealed class InfestedPlayerHealth : MonoBehaviour
 
         Rigidbody body = GetComponent<Rigidbody>();
         if (body == null)
+        {
             body = gameObject.AddComponent<Rigidbody>();
+            addedDeathBody = body;
+        }
         Vector3 inheritedVelocity = body.linearVelocity;
         body.constraints = RigidbodyConstraints.None;
         body.isKinematic = false;
@@ -254,11 +298,19 @@ public sealed class InfestedPlayerHealth : MonoBehaviour
             deathText.gameObject.SetActive(true);
         }
 
-        StartCoroutine(DeathSequence());
+        deathSequenceRoutine = StartCoroutine(DeathSequence());
+        Died?.Invoke(this);
     }
 
     private void ActivateArmRagdoll()
     {
+        ragdollBones.Clear();
+        ragdollBonePositions.Clear();
+        ragdollBoneRotations.Clear();
+        ragdollRigidbodies.Clear();
+        ragdollColliders.Clear();
+        ragdollJoints.Clear();
+
         Transform[] bones = GetComponentsInChildren<Transform>(true);
         for (int i = 0; i < bones.Length; i++)
         {
@@ -269,9 +321,16 @@ public sealed class InfestedPlayerHealth : MonoBehaviour
             if (!isArmBone || bone == transform)
                 continue;
 
+            ragdollBones.Add(bone);
+            ragdollBonePositions.Add(bone.localPosition);
+            ragdollBoneRotations.Add(bone.localRotation);
+
             Rigidbody limbBody = bone.GetComponent<Rigidbody>();
             if (limbBody == null)
+            {
                 limbBody = bone.gameObject.AddComponent<Rigidbody>();
+                ragdollRigidbodies.Add(limbBody);
+            }
             limbBody.mass = armRagdollMass;
             limbBody.useGravity = true;
             limbBody.interpolation = RigidbodyInterpolation.Interpolate;
@@ -280,7 +339,10 @@ public sealed class InfestedPlayerHealth : MonoBehaviour
 
             CapsuleCollider limbCollider = bone.GetComponent<CapsuleCollider>();
             if (limbCollider == null)
+            {
                 limbCollider = bone.gameObject.AddComponent<CapsuleCollider>();
+                ragdollColliders.Add(limbCollider);
+            }
             limbCollider.direction = 1;
             limbCollider.radius = boneName.Contains("hand") ? 0.08f : 0.12f;
             limbCollider.height = boneName.Contains("hand") ? 0.2f : 0.35f;
@@ -290,6 +352,7 @@ public sealed class InfestedPlayerHealth : MonoBehaviour
             if (connectedBody != null && bone.GetComponent<CharacterJoint>() == null)
             {
                 CharacterJoint joint = bone.gameObject.AddComponent<CharacterJoint>();
+                ragdollJoints.Add(joint);
                 joint.connectedBody = connectedBody;
                 joint.enableCollision = false;
                 SoftJointLimit limit = joint.swing1Limit;
@@ -364,6 +427,9 @@ public sealed class InfestedPlayerHealth : MonoBehaviour
             if (audioSources[i] != null)
                 startingVolumes[i] = audioSources[i].volume;
 
+        fadedAudioSources = audioSources;
+        fadedAudioVolumes = startingVolumes;
+
         float elapsed = 0f;
         while (elapsed < deathFadeDuration)
         {
@@ -382,6 +448,215 @@ public sealed class InfestedPlayerHealth : MonoBehaviour
 
             yield return null;
         }
+    }
+
+    private void CapturePreDeathState()
+    {
+        cachedBehaviours = GetComponentsInChildren<Behaviour>(true);
+        cachedBehaviourStates = new bool[cachedBehaviours.Length];
+        for (int i = 0; i < cachedBehaviours.Length; i++)
+            cachedBehaviourStates[i] = cachedBehaviours[i] != null && cachedBehaviours[i].enabled;
+
+        cachedRigidbody = GetComponent<Rigidbody>();
+        if (cachedRigidbody != null)
+        {
+            cachedConstraints = cachedRigidbody.constraints;
+            cachedIsKinematic = cachedRigidbody.isKinematic;
+            cachedUseGravity = cachedRigidbody.useGravity;
+            cachedMass = cachedRigidbody.mass;
+            cachedInterpolation = cachedRigidbody.interpolation;
+            cachedCollisionDetection = cachedRigidbody.collisionDetectionMode;
+        }
+
+        cachedCharacterController = GetComponent<CharacterController>();
+        cachedCharacterControllerEnabled = cachedCharacterController != null &&
+            cachedCharacterController.enabled;
+    }
+
+    /// <summary>
+    /// Grants short damage immunity after a checkpoint respawn so the player is not
+    /// immediately killed again by an enemy that was still nearby.
+    /// </summary>
+    public void GrantInvulnerability(float seconds)
+    {
+        if (seconds > 0f)
+            invulnerableUntil = Mathf.Max(invulnerableUntil, Time.time + seconds);
+    }
+
+    /// <summary>
+    /// Restores the player from the existing death state at a checkpoint. This does
+    /// not introduce a second death flow: it reverses exactly what
+    /// <see cref="ActivateDeathState"/> changed and keeps the health HUD authoritative.
+    /// </summary>
+    public void Respawn(Vector3 position, Quaternion rotation)
+    {
+        if (deathSequenceRoutine != null)
+        {
+            StopCoroutine(deathSequenceRoutine);
+            deathSequenceRoutine = null;
+        }
+        if (deathSwayRoutine != null)
+        {
+            StopCoroutine(deathSwayRoutine);
+            deathSwayRoutine = null;
+        }
+
+        RestoreFadedAudio();
+
+        if (blackoutImage != null)
+        {
+            Color color = blackoutImage.color;
+            color.a = 0f;
+            blackoutImage.color = color;
+        }
+        if (deathText != null)
+            deathText.gameObject.SetActive(false);
+
+        RemoveRagdoll();
+        RestoreBonePoses();
+        RestoreRigidbodyState();
+        RestoreCachedBehaviours();
+
+        lockedBehaviours.Clear();
+        previousBehaviourStates.Clear();
+        grappler = null;
+        IsGrappled = false;
+        escapePresses = 0;
+        ragdollActive = false;
+        IsDead = false;
+        CurrentHealth = maximumHealth;
+        lastDamageTime = float.NegativeInfinity;
+
+        Teleport(position, rotation);
+        RefreshHud();
+        Revived?.Invoke(this);
+    }
+
+    private void Teleport(Vector3 position, Quaternion rotation)
+    {
+        if (cachedCharacterController != null)
+            cachedCharacterController.enabled = false;
+
+        Rigidbody body = GetComponent<Rigidbody>();
+        if (body != null)
+        {
+            body.linearVelocity = Vector3.zero;
+            body.angularVelocity = Vector3.zero;
+            body.position = position;
+            body.rotation = rotation;
+        }
+        transform.SetPositionAndRotation(position, rotation);
+        Physics.SyncTransforms();
+
+        if (cachedCharacterController != null)
+            cachedCharacterController.enabled = cachedCharacterControllerEnabled;
+    }
+
+    private void RestoreRigidbodyState()
+    {
+        Rigidbody body = cachedRigidbody != null ? cachedRigidbody : GetComponent<Rigidbody>();
+        if (body == null)
+            return;
+
+        body.constraints = cachedConstraints;
+        body.isKinematic = cachedIsKinematic;
+        body.useGravity = cachedUseGravity;
+        body.mass = cachedMass;
+        body.interpolation = cachedInterpolation;
+        body.collisionDetectionMode = cachedCollisionDetection;
+    }
+
+    private void RestoreCachedBehaviours()
+    {
+        if (cachedBehaviours == null || cachedBehaviourStates == null)
+            return;
+
+        for (int i = 0; i < cachedBehaviours.Length; i++)
+        {
+            Behaviour behaviour = cachedBehaviours[i];
+            if (behaviour == null || behaviour == this)
+                continue;
+            behaviour.enabled = cachedBehaviourStates[i];
+        }
+
+        enabled = true;
+    }
+
+    private void RestoreBonePoses()
+    {
+        for (int i = 0; i < ragdollBones.Count; i++)
+        {
+            Transform bone = ragdollBones[i];
+            if (bone == null)
+                continue;
+            bone.localPosition = ragdollBonePositions[i];
+            bone.localRotation = ragdollBoneRotations[i];
+        }
+    }
+
+    private void RemoveRagdoll()
+    {
+        for (int i = 0; i < ragdollJoints.Count; i++)
+        {
+            Joint joint = ragdollJoints[i];
+            if (joint == null)
+                continue;
+            joint.connectedBody = null;
+            Destroy(joint);
+        }
+        for (int i = 0; i < ragdollRigidbodies.Count; i++)
+        {
+            Rigidbody body = ragdollRigidbodies[i];
+            if (body == null)
+                continue;
+            body.linearVelocity = Vector3.zero;
+            body.angularVelocity = Vector3.zero;
+            body.isKinematic = true;
+            body.detectCollisions = false;
+            Destroy(body);
+        }
+        for (int i = 0; i < ragdollColliders.Count; i++)
+        {
+            Collider collider = ragdollColliders[i];
+            if (collider == null)
+                continue;
+            collider.enabled = false;
+            Destroy(collider);
+        }
+
+        ragdollJoints.Clear();
+        ragdollRigidbodies.Clear();
+        ragdollColliders.Clear();
+        ragdollBones.Clear();
+        ragdollBonePositions.Clear();
+        ragdollBoneRotations.Clear();
+
+        if (addedDeathCollider != null)
+        {
+            addedDeathCollider.enabled = false;
+            Destroy(addedDeathCollider);
+            addedDeathCollider = null;
+        }
+        if (addedDeathBody != null)
+        {
+            addedDeathBody.isKinematic = true;
+            addedDeathBody.detectCollisions = false;
+            Destroy(addedDeathBody);
+            addedDeathBody = null;
+        }
+    }
+
+    private void RestoreFadedAudio()
+    {
+        if (fadedAudioSources == null || fadedAudioVolumes == null)
+            return;
+
+        for (int i = 0; i < fadedAudioSources.Length; i++)
+            if (fadedAudioSources[i] != null && i < fadedAudioVolumes.Length)
+                fadedAudioSources[i].volume = fadedAudioVolumes[i];
+
+        fadedAudioSources = null;
+        fadedAudioVolumes = null;
     }
 
     private void BuildHud()

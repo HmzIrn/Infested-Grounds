@@ -1,0 +1,56 @@
+Setup: locating player and disabling unrelated enemies.
+PASS | player found | P_LPSP_FP_CH
+PASS | camera found
+PASS | camera look found
+PASS | movement found
+PASS | player input found
+PASS | health found
+PASS | prefab found
+PASS | mannequin A spawned
+PASS | mannequin B spawned
+PASS | A visible when looked at | state=Observed angle=0.0
+PASS | A stays in Observed state | state=Observed
+PASS | A does not move while observed | delta=0.0000
+PASS | A does not rotate while observed | angle=0.00
+PASS | A leaves Observed when unseen | state=Approaching visible=False
+PASS | A approaches while unseen | moved=2.21
+PASS | A distance decreases | 12.00 -> 9.02
+PASS | A visible again | state=Observed
+PASS | A freezes in Observed after re-observe | state=Observed
+PASS | A does not slide while frozen | delta=0.0000
+PASS | A does not rotate while frozen | angle=0.00
+PASS | encounter starts at attack distance | owner=Mannequin A state=AttackPreparation
+PASS | encounter owner is A
+PASS | camera lock acquired
+PASS | camera lock held by one controller
+PASS | mouse-look disabled during lock
+PASS | movement disabled during lock
+PASS | character actions disabled during lock
+PASS | player input disabled during lock
+PASS | player has full health before attack | 100.0
+PASS | B is suspended during A encounter | state=Idle
+PASS | B movement is hard frozen
+PASS | B does not move while suspended | delta=0.0000
+PASS | suspended B cannot start an encounter
+PASS | attack applied damage
+PASS | health reduced by exactly 50 | 100.0 -> 50.0
+PASS | repeated damage events do not deal extra damage | 50.0 -> 50.0
+PASS | encounter ends
+PASS | camera lock released
+PASS | mouse-look restored
+PASS | movement restored
+PASS | character actions restored
+PASS | player input restored
+PASS | attack animation played exactly once | count=1
+PASS | mannequin B resumes after encounter
+PASS | mannequin C spawned behind player
+PASS | interrupted encounter started | owner=Mannequin C
+PASS | interrupted encounter holds camera lock
+PASS | interrupted lock is released
+PASS | mouse-look restored after interruption
+PASS | movement restored after interruption
+PASS | character restored after interruption
+PASS | input restored after interruption
+PASS | manager has no owner after interruption
+PASS | interruption did not double-apply damage | 100.0 -> 100.0
+DONE
