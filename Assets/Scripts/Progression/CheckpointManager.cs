@@ -43,8 +43,14 @@ public sealed class CheckpointManager : MonoBehaviour
     private Quaternion respawnRotation;
     private bool respawnPositionValid;
     private bool respawning;
+    private bool inspecting;
+    private CheckpointTrigger nearbyCheckpoint;
     private float nextProximityCheck;
     private Coroutine deathWatchRoutine;
+
+    private const float InspectionLookLeftDuration = 0.55f;
+    private const float InspectionLookRightDuration = 0.7f;
+    private const float InspectionLookForwardDuration = 0.4f;
 
     public IReadOnlyList<CheckpointTrigger> Checkpoints => ordered;
     public int ActivatedCount => nextCheckpointIndex;
@@ -189,10 +195,11 @@ public sealed class CheckpointManager : MonoBehaviour
         if (next == null || next.IsActivated)
             return;
 
-        Vector3 delta = next.transform.position - player.position;
-        delta.y = 0f;
-        if (delta.sqrMagnitude <= next.ActivationRadius * next.ActivationRadius)
-            NotifyPlayerEntered(next);
+        if (next.IsPlayerNearRegistrationTarget(player))
+            nearbyCheckpoint = next;
+        else if (nearbyCheckpoint == next)
+            nearbyCheckpoint = null;
+
     }
 
     /// <summary>Called by a checkpoint trigger (or the proximity fallback).</summary>
@@ -207,16 +214,27 @@ public sealed class CheckpointManager : MonoBehaviour
         if (index < 0 || index != nextCheckpointIndex)
             return;
 
-        if (!checkpoint.Activate())
-            return;
+        if (player != null && checkpoint.IsPlayerNearRegistrationTarget(player))
+            nearbyCheckpoint = checkpoint;
+    }
 
-        nextCheckpointIndex = index + 1;
-        respawnPosition = checkpoint.RespawnPosition;
-        respawnRotation = checkpoint.RespawnRotation;
-        respawnPositionValid = true;
+    /// <summary>Consumes the player's inspect action when they are at the next checkpoint.</summary>
+    public bool TryInspectNearby()
+    {
+        if (inspecting)
+            return true;
 
-        Debug.Log($"Checkpoint {checkpoint.DisplayName} activated ({nextCheckpointIndex}/{ordered.Count}).");
-        CheckpointActivated?.Invoke(checkpoint, index);
+        CheckpointTrigger next = NextCheckpoint;
+        if (nearbyCheckpoint == null && player != null && next != null &&
+            next.IsPlayerNearRegistrationTarget(player))
+            nearbyCheckpoint = next;
+
+        if (nearbyCheckpoint == null || nearbyCheckpoint.IsActivated ||
+            !nearbyCheckpoint.IsPlayerNearRegistrationTarget(player))
+            return false;
+
+        BeginInspection(nearbyCheckpoint);
+        return true;
     }
 
     /// <summary>
@@ -235,6 +253,78 @@ public sealed class CheckpointManager : MonoBehaviour
             respawnRotation = ordered[i].RespawnRotation;
             respawnPositionValid = true;
         }
+    }
+
+    private void BeginInspection(CheckpointTrigger checkpoint)
+    {
+        if (inspecting || checkpoint == null || checkpoint.IsActivated)
+            return;
+        StartCoroutine(InspectCheckpointRoutine(checkpoint));
+    }
+
+    private IEnumerator InspectCheckpointRoutine(CheckpointTrigger checkpoint)
+    {
+        inspecting = true;
+        nearbyCheckpoint = null;
+
+        enemySpawnManager?.SuspendSpawning(true);
+        enemySpawnManager?.ClearEnemies();
+
+        AttackCameraController cameraController = player != null
+            ? player.GetComponent<AttackCameraController>()
+            : null;
+        if (cameraController == null)
+            cameraController = FindFirstObjectByType<AttackCameraController>();
+
+        GameObject lookTargetObject = new GameObject("Checkpoint Inspection Look Target");
+        Transform lookTarget = lookTargetObject.transform;
+        AnimationCurve ease = AnimationCurve.EaseInOut(0f, 0f, 1f, 1f);
+        bool cameraLocked = cameraController != null && player != null &&
+            cameraController.BeginLock(this, lookTarget, 0.2f, ease,
+                0.035f, 22f, 2.25f);
+
+        if (cameraLocked)
+        {
+            SetInspectionLook(lookTarget, new Vector3(-2.2f, 1.4f, 2.5f));
+            yield return new WaitForSeconds(InspectionLookLeftDuration);
+
+            SetInspectionLook(lookTarget, new Vector3(2.2f, 1.4f, 2.5f));
+            yield return new WaitForSeconds(InspectionLookRightDuration);
+
+            SetInspectionLook(lookTarget, new Vector3(0f, 1.4f, 3f));
+            yield return new WaitForSeconds(InspectionLookForwardDuration);
+            cameraController.EndLock(this, 0.25f, ease);
+            yield return new WaitForSeconds(0.3f);
+        }
+
+        Destroy(lookTargetObject);
+        ActivateCheckpoint(checkpoint);
+        enemySpawnManager?.ResumeSpawning(2f);
+        inspecting = false;
+    }
+
+    private void SetInspectionLook(Transform lookTarget, Vector3 localOffset)
+    {
+        if (lookTarget == null || player == null)
+            return;
+        lookTarget.position = player.position + Vector3.up * 0.25f + player.rotation * localOffset;
+    }
+
+    private void ActivateCheckpoint(CheckpointTrigger checkpoint)
+    {
+        if (checkpoint == null || checkpoint.IsActivated)
+            return;
+
+        int index = ordered.IndexOf(checkpoint);
+        if (index < 0 || index != nextCheckpointIndex || !checkpoint.Activate())
+            return;
+
+        nextCheckpointIndex = index + 1;
+        respawnPosition = checkpoint.RespawnPosition;
+        respawnRotation = checkpoint.RespawnRotation;
+        respawnPositionValid = true;
+        Debug.Log($"Checkpoint {checkpoint.DisplayName} activated ({nextCheckpointIndex}/{ordered.Count}).");
+        CheckpointActivated?.Invoke(checkpoint, index);
     }
 
     private void HandlePlayerDied(InfestedPlayerHealth health)

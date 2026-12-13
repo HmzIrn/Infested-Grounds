@@ -22,6 +22,8 @@ public sealed class CheckpointTrigger : MonoBehaviour
     [Header("Anchors")]
     [SerializeField] private Transform respawnPoint;
     [SerializeField] private Transform objectiveMarker;
+    [SerializeField] private Transform registrationTarget;
+    [SerializeField, Min(0.5f)] private float registrationDistance = 2f;
 
     [Header("Activation Feedback")]
     [SerializeField] private GameObject visualToEnable;
@@ -38,6 +40,8 @@ public sealed class CheckpointTrigger : MonoBehaviour
     public bool IsActivated => activated;
     public Transform RespawnPoint => respawnPoint != null ? respawnPoint : transform;
     public Transform ObjectiveMarker => objectiveMarker != null ? objectiveMarker : transform;
+    public Transform RegistrationTarget => registrationTarget != null ? registrationTarget : transform;
+    public float RegistrationDistance => registrationDistance;
 
     public Vector3 RespawnPosition => RespawnPoint.position;
     public Quaternion RespawnRotation => RespawnPoint.rotation;
@@ -48,12 +52,15 @@ public sealed class CheckpointTrigger : MonoBehaviour
     {
         if (triggerCollider == null)
             triggerCollider = GetComponent<SphereCollider>();
+        if (registrationTarget == null)
+            registrationTarget = FindRegistrationTarget();
         ConfigureCollider();
     }
 
     private void OnValidate()
     {
         activationRadius = Mathf.Max(0.5f, activationRadius);
+        registrationDistance = Mathf.Max(0.5f, registrationDistance);
         if (triggerCollider == null)
             triggerCollider = GetComponent<SphereCollider>();
         ConfigureCollider();
@@ -75,6 +82,27 @@ public sealed class CheckpointTrigger : MonoBehaviour
         if (!IsPlayerCollider(other))
             return;
         CheckpointManager.Instance?.NotifyPlayerEntered(this);
+    }
+
+    public bool IsPlayerNearRegistrationTarget(Transform player)
+    {
+        if (player == null)
+            return false;
+
+        Collider targetCollider = RegistrationTarget.GetComponentInChildren<Collider>(true);
+        Vector3 closestPoint = targetCollider != null
+            ? targetCollider.ClosestPoint(player.position)
+            : RegistrationTarget.position;
+        return (player.position - closestPoint).sqrMagnitude <= registrationDistance * registrationDistance;
+    }
+
+    private Transform FindRegistrationTarget()
+    {
+        BoxCollider[] childBoxes = GetComponentsInChildren<BoxCollider>(true);
+        for (int i = 0; i < childBoxes.Length; i++)
+            if (childBoxes[i] != null && childBoxes[i].transform != transform)
+                return childBoxes[i].transform;
+        return transform;
     }
 
     private static bool IsPlayerCollider(Collider other)
@@ -109,6 +137,9 @@ public sealed class CheckpointTrigger : MonoBehaviour
         if (activationParticles != null)
             activationParticles.Play();
 
+        if (registrationTarget != null)
+            registrationTarget.gameObject.SetActive(false);
+
         Activated?.Invoke(this);
         return true;
     }
@@ -119,6 +150,8 @@ public sealed class CheckpointTrigger : MonoBehaviour
         activated = false;
         if (triggerCollider != null)
             triggerCollider.enabled = true;
+        if (registrationTarget != null)
+            registrationTarget.gameObject.SetActive(true);
         if (activationLight != null)
             activationLight.intensity = Mathf.Min(activationLight.intensity, 1f);
         if (activationParticles != null)

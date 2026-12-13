@@ -18,7 +18,8 @@ public sealed class EnemySpawnManager : MonoBehaviour
     {
         None,
         Zombies,
-        Mannequins
+        Mannequins,
+        Mixed
     }
 
     private const float MaynardSpawnChance = 0.5f;
@@ -27,6 +28,7 @@ public sealed class EnemySpawnManager : MonoBehaviour
     private const float SpawnRadius = 30f;
     private const float MinimumSpawnDistanceFromPlayer = 6f;
     private const float DespawnDistanceFromPlayer = 50f;
+    private const float MannequinDespawnDistanceFromPlayer = 40f;
     private const float SimulationRange = 50f;
     private const float ReconcileInterval = 0.25f;
     private const float MinimumZombieSpacing = 6f;
@@ -45,7 +47,7 @@ public sealed class EnemySpawnManager : MonoBehaviour
 
     [Header("Mannequin Spawning")]
     [SerializeField] private GameObject mannequinPrefab;
-    [SerializeField, Min(1)] private int mannequinMaxActive = 3;
+    [SerializeField, Min(1)] private int mannequinMaxActive = 5;
     [SerializeField, Min(0.5f)] private float mannequinSpawnInterval = 12f;
     [SerializeField, Min(0f)] private float mannequinFirstSpawnDelay = 1.5f;
     [SerializeField, Min(2f)] private float mannequinMinimumSpawnDistance = 10f;
@@ -128,6 +130,8 @@ public sealed class EnemySpawnManager : MonoBehaviour
             DespawnAllZombies();
         else if (mode == SpawnMode.Mannequins)
             DespawnAllMannequins();
+        else if (mode == SpawnMode.Mixed)
+            ClearEnemies();
 
         mode = newMode;
         ApplySpawnTiming(newMode);
@@ -194,6 +198,10 @@ public sealed class EnemySpawnManager : MonoBehaviour
             case SpawnMode.Mannequins:
                 TickMannequins(playerDead);
                 DespawnAllZombies();
+                break;
+            case SpawnMode.Mixed:
+                TickZombies(playerDead);
+                TickMannequins(playerDead);
                 break;
             default:
                 DespawnAllZombies();
@@ -278,6 +286,7 @@ public sealed class EnemySpawnManager : MonoBehaviour
     {
         if (spawningSuspended || playerDead)
             return;
+        PruneDistantMannequins();
         if (mannequinPrefab == null || mannequins.Count >= mannequinMaxActive)
             return;
         if (Time.time < nextMannequinSpawnTime)
@@ -385,6 +394,25 @@ public sealed class EnemySpawnManager : MonoBehaviour
         for (int i = mannequins.Count - 1; i >= 0; i--)
             if (mannequins[i] == null)
                 mannequins.RemoveAt(i);
+    }
+
+    private void PruneDistantMannequins()
+    {
+        if (player == null)
+            return;
+
+        for (int i = mannequins.Count - 1; i >= 0; i--)
+        {
+            MannequinAIController mannequin = mannequins[i];
+            if (mannequin == null)
+            {
+                mannequins.RemoveAt(i);
+                continue;
+            }
+
+            if (HorizontalDistance(mannequin.transform.position, player.position) > MannequinDespawnDistanceFromPlayer)
+                DespawnMannequin(mannequin);
+        }
     }
 
     public void DespawnAllZombies()

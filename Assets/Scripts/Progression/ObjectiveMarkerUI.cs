@@ -17,12 +17,13 @@ public sealed class ObjectiveMarkerUI : MonoBehaviour
     [SerializeField] private Color markerColor = new Color(1f, 0.82f, 0.25f, 1f);
     [SerializeField] private float labelFontSize = 20f;
     [SerializeField] private float distanceFontSize = 18f;
+    private Sprite markerSpriteOverride;
+    private Sprite arrowSpriteOverride;
 
     private RectTransform root;
     private CanvasGroup group;
     private Image ring;
     private Image arrow;
-    private TMP_Text label;
     private TMP_Text distanceText;
     private bool built;
     private int lastDistanceMeters = -1;
@@ -33,12 +34,26 @@ public sealed class ObjectiveMarkerUI : MonoBehaviour
 
     public void Configure(float size, Color color, float labelSize, float distanceSize)
     {
+        Configure(size, color, labelSize, distanceSize, null, null);
+    }
+
+    public void Configure(float size, Color color, float labelSize, float distanceSize,
+        Sprite markerSprite, Sprite arrowSprite)
+    {
         markerSize = Mathf.Max(16f, size);
         markerColor = color;
         labelFontSize = Mathf.Max(8f, labelSize);
         distanceFontSize = Mathf.Max(8f, distanceSize);
+        markerSpriteOverride = markerSprite;
+        arrowSpriteOverride = arrowSprite;
         if (built)
+        {
+            if (ring != null)
+                ring.sprite = markerSpriteOverride != null ? markerSpriteOverride : GetCircleSprite();
+            if (arrow != null)
+                arrow.sprite = arrowSpriteOverride != null ? arrowSpriteOverride : GetArrowSprite();
             ApplyStyle();
+        }
     }
 
     public void Build(RectTransform parent)
@@ -60,23 +75,17 @@ public sealed class ObjectiveMarkerUI : MonoBehaviour
         group.interactable = false;
         group.alpha = 0f;
 
-        ring = CreateImage("Ring", root, GetCircleSprite());
+        ring = CreateImage("Marker", root,
+            markerSpriteOverride != null ? markerSpriteOverride : GetCircleSprite());
         Stretch(ring.rectTransform);
 
-        arrow = CreateImage("Arrow", root, GetArrowSprite());
+        arrow = CreateImage("Arrow", root,
+            arrowSpriteOverride != null ? arrowSpriteOverride : GetArrowSprite());
         RectTransform arrowRect = arrow.rectTransform;
         arrowRect.anchorMin = new Vector2(0.5f, 0.5f);
         arrowRect.anchorMax = new Vector2(0.5f, 0.5f);
         arrowRect.pivot = new Vector2(0.5f, 0.5f);
         arrowRect.sizeDelta = new Vector2(markerSize * 0.55f, markerSize * 0.55f);
-
-        label = CreateText("Label", root, labelFontSize, TextAlignmentOptions.Center);
-        RectTransform labelRect = label.rectTransform;
-        labelRect.anchorMin = new Vector2(0.5f, 0f);
-        labelRect.anchorMax = new Vector2(0.5f, 0f);
-        labelRect.pivot = new Vector2(0.5f, 1f);
-        labelRect.anchoredPosition = new Vector2(0f, -markerSize * 0.6f);
-        labelRect.sizeDelta = new Vector2(260f, 28f);
 
         distanceText = CreateText("Distance", root, distanceFontSize, TextAlignmentOptions.Center);
         RectTransform distanceRect = distanceText.rectTransform;
@@ -92,8 +101,7 @@ public sealed class ObjectiveMarkerUI : MonoBehaviour
 
     public void SetLabel(string displayName)
     {
-        if (label != null)
-            label.text = string.IsNullOrWhiteSpace(displayName) ? string.Empty : displayName.ToUpperInvariant();
+        // Checkpoint markers are intentionally icon-only.
     }
 
     public void SetDistance(int meters)
@@ -129,11 +137,6 @@ public sealed class ObjectiveMarkerUI : MonoBehaviour
             ring.color = markerColor;
         if (arrow != null)
             arrow.color = markerColor;
-        if (label != null)
-        {
-            label.fontSize = labelFontSize;
-            label.color = Color.white;
-        }
         if (distanceText != null)
         {
             distanceText.fontSize = distanceFontSize;

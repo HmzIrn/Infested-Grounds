@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using InfimaGames.LowPolyShooterPack;
 using UnityEngine;
 
@@ -21,6 +22,8 @@ public sealed class ObjectiveMarkerController : MonoBehaviour
     [SerializeField, Min(0f)] private float worldHeightOffset = 1.5f;
     [SerializeField, Min(6f)] private float markerSize = 64f;
     [SerializeField] private Color markerColor = new Color(1f, 0.82f, 0.25f, 1f);
+    [SerializeField] private Sprite markerSprite;
+    [SerializeField] private Sprite offscreenArrowSprite;
     [SerializeField] private bool showDistance = true;
     [SerializeField, Min(0f)] private float labelFontSize = 20f;
     [SerializeField, Min(8f)] private float distanceFontSize = 18f;
@@ -39,6 +42,11 @@ public sealed class ObjectiveMarkerController : MonoBehaviour
     private float currentAlpha;
     private int lastDistanceMeters = -1;
     private bool initialized;
+    private bool transitioning;
+    private Coroutine markerTransitionRoutine;
+
+    private const int TransitionBlinkCount = 6;
+    private const float TransitionBlinkInterval = 0.06f;
 
     public Transform ActiveObjective => objective;
     public bool HasObjective => hasObjective;
@@ -85,7 +93,8 @@ public sealed class ObjectiveMarkerController : MonoBehaviour
 
         GameObject markerObject = new GameObject("Objective Marker", typeof(RectTransform));
         markerUI = markerObject.AddComponent<ObjectiveMarkerUI>();
-        markerUI.Configure(markerSize, markerColor, labelFontSize, distanceFontSize);
+        markerUI.Configure(markerSize, markerColor, labelFontSize, distanceFontSize,
+            markerSprite, offscreenArrowSprite);
         markerUI.Build(markerRoot);
         markerUI.gameObject.SetActive(false);
 
@@ -104,7 +113,38 @@ public sealed class ObjectiveMarkerController : MonoBehaviour
             return;
         }
 
+        if (hasObjective && objective != null && objective != worldTarget)
+        {
+            if (markerTransitionRoutine != null)
+                StopCoroutine(markerTransitionRoutine);
+            markerTransitionRoutine = StartCoroutine(BlinkBeforeChangingObjective(worldTarget, displayName));
+            return;
+        }
+
         bool wasVisible = hasObjective;
+        ApplyObjective(worldTarget, displayName);
+
+        if (!wasVisible)
+            SnapToObjective();
+    }
+
+    /// <summary>Hides the marker (used when the level is complete or the objective is gone).</summary>
+    public void ClearObjective()
+    {
+        if (markerTransitionRoutine != null)
+        {
+            StopCoroutine(markerTransitionRoutine);
+            markerTransitionRoutine = null;
+        }
+        transitioning = false;
+        hasObjective = false;
+        objective = null;
+        objectiveLabel = null;
+        lastDistanceMeters = -1;
+    }
+
+    private void ApplyObjective(Transform worldTarget, string displayName)
+    {
         objective = worldTarget;
         objectiveLabel = displayName;
         hasObjective = true;
@@ -115,18 +155,24 @@ public sealed class ObjectiveMarkerController : MonoBehaviour
             markerUI.gameObject.SetActive(true);
             markerUI.SetLabel(objectiveLabel);
         }
-
-        if (!wasVisible)
-            SnapToObjective();
     }
 
-    /// <summary>Hides the marker (used when the level is complete or the objective is gone).</summary>
-    public void ClearObjective()
+    private IEnumerator BlinkBeforeChangingObjective(Transform worldTarget, string displayName)
     {
-        hasObjective = false;
-        objective = null;
-        objectiveLabel = null;
-        lastDistanceMeters = -1;
+        transitioning = true;
+        markerUI?.gameObject.SetActive(true);
+
+        for (int i = 0; i < TransitionBlinkCount; i++)
+        {
+            float alpha = i % 2 == 0 ? 1f : 0f;
+            markerUI?.Present(currentAnchoredPosition, true, 0f, showDistance, alpha);
+            yield return new WaitForSeconds(TransitionBlinkInterval);
+        }
+
+        ApplyObjective(worldTarget, displayName);
+        currentAlpha = 0f;
+        transitioning = false;
+        markerTransitionRoutine = null;
     }
 
     public void Configure(float size, Color color, float screenMargin, bool distanceVisible)
@@ -136,12 +182,15 @@ public sealed class ObjectiveMarkerController : MonoBehaviour
         edgeMargin = Mathf.Max(0f, screenMargin);
         showDistance = distanceVisible;
         if (markerUI != null)
-            markerUI.Configure(markerSize, markerColor, labelFontSize, distanceFontSize);
+            markerUI.Configure(markerSize, markerColor, labelFontSize, distanceFontSize,
+                markerSprite, offscreenArrowSprite);
     }
 
     private void LateUpdate()
     {
         EnsureInitialized();
+        if (transitioning)
+            return;
         if (targetCanvas == null || markerUI == null)
             return;
 

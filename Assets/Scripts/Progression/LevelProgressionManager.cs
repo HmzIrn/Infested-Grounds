@@ -5,7 +5,7 @@ using UnityEngine;
 /// Owns the level's linear progression. It listens to the checkpoint system, advances
 /// only forward, and configures the enemy spawn manager and objective marker for the
 /// active section:
-/// Start -> Point1 (zombies), Point1 -> Point2 (mannequins), Point2 -> Point3 (none).
+/// Start -> Point1 (zombies), Point1 -> Point2 (mannequins), Point2 -> Point3 (mixed).
 /// </summary>
 [DefaultExecutionOrder(-150)]
 [DisallowMultipleComponent]
@@ -126,6 +126,9 @@ public sealed class LevelProgressionManager : MonoBehaviour
                     break;
                 case LevelState.Point1ToPoint2:
                     enemySpawnManager.SetSpawnMode(EnemySpawnManager.SpawnMode.Mannequins);
+                    break;
+                case LevelState.Point2ToPoint3:
+                    enemySpawnManager.SetSpawnMode(EnemySpawnManager.SpawnMode.Mixed);
                     break;
                 default:
                     enemySpawnManager.SetSpawnMode(EnemySpawnManager.SpawnMode.None);
