@@ -1,0 +1,15 @@
+PASS | player found
+PASS | camera found
+PASS | prefab found
+PASS | wall mannequin spawned
+PASS | wall blocks line of sight | visible=False blocker=Test Wall
+PASS | wall makes mannequin enter Approaching | state=Approaching
+PASS | line of sight restored when wall removed | state=Observed angle=1.0
+PASS | mannequin freezes once wall is removed | state=Observed
+PASS | mannequin does not move while newly visible
+PASS | nav mannequin spawned
+PASS | mannequin navigates around obstacle | 8.10 -> 3.31
+PASS | mannequin deviates laterally around obstacle | max lateral=0.84
+PASS | mannequin does not pass through pillar | min pillar distance=0.82
+PASS | mannequin does not teleport | max frame step=0.144
+DONE

@@ -235,7 +235,7 @@ namespace InfimaGames.LowPolyShooterPack
                 // Apply damage from the same camera-aim ray used to place the visible shot.
                 InfestedZombie zombie = hit.collider.GetComponentInParent<InfestedZombie>();
                 if (zombie != null)
-                    zombie.TakeDamage(zombie.DamagePerBullet, -playerCamera.forward);
+                    zombie.TakeDamage(zombie.DamagePerBullet, -playerCamera.forward, hit.point);
             }
                 
             //Spawn projectile from the projectile spawn point.

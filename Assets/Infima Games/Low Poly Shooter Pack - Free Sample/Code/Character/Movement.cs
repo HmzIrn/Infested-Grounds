@@ -28,6 +28,9 @@ namespace InfimaGames.LowPolyShooterPack
         [Tooltip("How fast the player moves while running."), SerializeField]
         private float speedRunning = 9.0f;
 
+        [Tooltip("Vertical velocity applied when the player jumps."), SerializeField]
+        private float jumpSpeed = 7.5f;
+
         #endregion
 
         #region PROPERTIES
@@ -183,6 +186,17 @@ namespace InfimaGames.LowPolyShooterPack
 
             //Update Velocity.
             Velocity = new Vector3(movement.x, verticalSpeed, movement.z);
+        }
+
+        public void TryJump()
+        {
+            if (!grounded)
+                return;
+
+            Vector3 velocity = rigidBody.linearVelocity;
+            velocity.y = jumpSpeed;
+            rigidBody.linearVelocity = velocity;
+            grounded = false;
         }
 
         /// <summary>

@@ -83,6 +83,7 @@ namespace InfimaGames.LowPolyShooterPack
 		/// Character Kinematics. Handles all the IK stuff.
 		/// </summary>
 		private CharacterKinematics characterKinematics;
+		private Movement movement;
 		
 		/// <summary>
 		/// The currently equipped weapon.
@@ -180,6 +181,7 @@ namespace InfimaGames.LowPolyShooterPack
 
 			//Cache the CharacterKinematics component.
 			characterKinematics = GetComponent<CharacterKinematics>();
+			movement = GetComponent<Movement>();
 
 			//Initialize Inventory.
 			inventory.Init();
@@ -633,6 +635,10 @@ namespace InfimaGames.LowPolyShooterPack
 			//Block while the cursor is unlocked.
 			if (!cursorLocked)
 				return;
+
+			if (context.phase == InputActionPhase.Performed &&
+				CheckpointManager.Instance != null && CheckpointManager.Instance.TryInspectNearby())
+				return;
 			
 			//Block.
 			if (!CanPlayAnimationInspect())
@@ -647,6 +653,16 @@ namespace InfimaGames.LowPolyShooterPack
 					Inspect();
 					break;
 			}
+		}
+
+		public void OnTryJump(InputAction.CallbackContext context)
+		{
+			if (context.phase != InputActionPhase.Performed || !cursorLocked)
+				return;
+
+			if (movement == null)
+				movement = GetComponent<Movement>();
+			movement?.TryJump();
 		}
 		/// <summary>
 		/// Aiming.
