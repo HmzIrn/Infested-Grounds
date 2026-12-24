@@ -29859,6 +29859,10 @@ MonoBehaviour:
   activatedLightColor: {r: 0.25, g: 1, b: 0.5, a: 1}
   activatedLightIntensity: 3
   activationParticles: {fileID: 0}
+  chestPrefab: {fileID: 100100000, guid: 1083f87f08232f541942f4a22a00127e, type: 3}
+  chestController: {fileID: 9100000, guid: 1a6aac9e874e17646831952da99205e3, type: 3}
+  chestOpeningClip: {fileID: 7400000, guid: 8f3deadb9f093dd4492346a5bb00c623, type: 3}
+  chestFloatHeight: 0.6
 --- !u!4 &241214428
 Transform:
   m_ObjectHideFlags: 0
@@ -105377,6 +105381,10 @@ MonoBehaviour:
   activatedLightColor: {r: 0.25, g: 1, b: 0.5, a: 1}
   activatedLightIntensity: 3
   activationParticles: {fileID: 0}
+  chestPrefab: {fileID: 100100000, guid: 1083f87f08232f541942f4a22a00127e, type: 3}
+  chestController: {fileID: 9100000, guid: 1a6aac9e874e17646831952da99205e3, type: 3}
+  chestOpeningClip: {fileID: 7400000, guid: 8f3deadb9f093dd4492346a5bb00c623, type: 3}
+  chestFloatHeight: 0.6
 --- !u!4 &854307546
 Transform:
   m_ObjectHideFlags: 0
@@ -231474,6 +231482,10 @@ MonoBehaviour:
   activatedLightColor: {r: 0.25, g: 1, b: 0.5, a: 1}
   activatedLightIntensity: 3
   activationParticles: {fileID: 0}
+  chestPrefab: {fileID: 100100000, guid: 1083f87f08232f541942f4a22a00127e, type: 3}
+  chestController: {fileID: 9100000, guid: 1a6aac9e874e17646831952da99205e3, type: 3}
+  chestOpeningClip: {fileID: 7400000, guid: 8f3deadb9f093dd4492346a5bb00c623, type: 3}
+  chestFloatHeight: 0.6
 --- !u!4 &1813924199
 Transform:
   m_ObjectHideFlags: 0

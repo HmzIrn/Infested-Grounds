@@ -28,11 +28,19 @@ public sealed class CheckpointTrigger : MonoBehaviour
     [Header("Activation Feedback")]
     [SerializeField] private GameObject visualToEnable;
     [SerializeField] private Light activationLight;
-    [SerializeField] private Color activatedLightColor = new Color(0.2f, 1f, 0.45f, 1f);
+    [SerializeField] private Color activatedLightColor = new Color(1f, 0.9f, 0.2f, 1f);
     [SerializeField, Min(0f)] private float activatedLightIntensity = 2.5f;
     [SerializeField] private ParticleSystem activationParticles;
 
+    [Header("Chest Visual")]
+    [SerializeField] private GameObject chestPrefab;
+    [SerializeField] private RuntimeAnimatorController chestController;
+    [SerializeField] private AnimationClip chestOpeningClip;
+    [SerializeField, Min(0f)] private float chestFloatHeight = 0.6f;
+
     private bool activated;
+    private GameObject chestInstance;
+    private Animator chestAnimator;
 
     public int ProgressionIndex => progressionIndex;
     public string DisplayName => string.IsNullOrWhiteSpace(displayName) ? name : displayName;
@@ -55,6 +63,18 @@ public sealed class CheckpointTrigger : MonoBehaviour
         if (registrationTarget == null)
             registrationTarget = FindRegistrationTarget();
         ConfigureCollider();
+
+        if (chestPrefab != null)
+        {
+            Vector3 chestPos = transform.position + Vector3.up * chestFloatHeight;
+            chestInstance = Instantiate(chestPrefab, chestPos, Quaternion.identity);
+            chestInstance.name = "CheckpointChest";
+            chestAnimator = chestInstance.GetComponentInChildren<Animator>();
+            if (chestAnimator != null && chestController != null)
+                chestAnimator.runtimeAnimatorController = chestController;
+            if (registrationTarget != null)
+                registrationTarget.gameObject.SetActive(false);
+        }
     }
 
     private void OnValidate()
@@ -136,6 +156,9 @@ public sealed class CheckpointTrigger : MonoBehaviour
 
         if (activationParticles != null)
             activationParticles.Play();
+
+        if (chestAnimator != null && chestOpeningClip != null)
+            chestAnimator.CrossFade(chestOpeningClip.name, 0.2f);
 
         if (registrationTarget != null)
             registrationTarget.gameObject.SetActive(false);

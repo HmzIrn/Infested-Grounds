@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using InfimaGames.LowPolyShooterPack;
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 /// <summary>
 /// Central checkpoint authority. It owns the ordered checkpoint list, activates only the
@@ -200,6 +201,12 @@ public sealed class CheckpointManager : MonoBehaviour
         else if (nearbyCheckpoint == next)
             nearbyCheckpoint = null;
 
+        // Xbox controller B button also activates the nearby checkpoint.
+        if (nearbyCheckpoint != null && !nearbyCheckpoint.IsActivated &&
+            Gamepad.current != null && Gamepad.current.bButton.wasPressedThisFrame)
+        {
+            TryInspectNearby();
+        }
     }
 
     /// <summary>Called by a checkpoint trigger (or the proximity fallback).</summary>
